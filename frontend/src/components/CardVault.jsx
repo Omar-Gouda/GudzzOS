@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
-import { Copy, Eye, EyeOff, Lock, Plus, ShieldCheck, Trash2, Unlock } from 'lucide-react'
+import { Camera, Copy, Eye, EyeOff, Lock, Plus, ShieldCheck, Trash2, Unlock } from 'lucide-react'
 import {
   addVaultCard, formatCardNumber, listVaultCards, lockVault, removeVaultCard,
   revealVaultCard, setupVault, unlockVault, vaultExists, vaultUnlocked,
 } from '../lib/cardVault.js'
+import { parseScannedCard } from '../lib/cardScan.js'
 
 /**
  * Encrypted card vault UI. Numbers are encrypted on this device under a
@@ -19,6 +20,8 @@ export default function CardVault({ setToast }) {
   const [adding, setAdding] = useState(false)
   const [form, setForm] = useState({ label: '', holderName: '', number: '', expiryMonth: '', expiryYear: '' })
   const [revealed, setRevealed] = useState({})
+  const [scanning, setScanning] = useState(false)
+  const [scanStatus, setScanStatus] = useState('')
 
   // Reflect auto-lock in the UI.
   useEffect(() => {
@@ -55,6 +58,52 @@ export default function CardVault({ setToast }) {
     setAdding(false)
     setToast('Card encrypted and saved on this device')
   })
+
+  const scanCard = async file => {
+    if (!file) return
+    setError(''); setScanning(true); setScanStatus('Preparing photo on this device…')
+    let worker
+    try {
+      const bitmap = await createImageBitmap(file)
+      const scale = Math.min(1, 1800 / Math.max(bitmap.width, bitmap.height))
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.round(bitmap.width * scale)
+      canvas.height = Math.round(bitmap.height * scale)
+      const context = canvas.getContext('2d')
+      context.filter = 'grayscale(1) contrast(1.25)'
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+      bitmap.close?.()
+      const { createWorker } = await import('tesseract.js')
+      worker = await createWorker('eng', 1, {
+        workerPath: '/ocr/worker.min.js',
+        corePath: '/ocr',
+        langPath: '/ocr',
+        logger: message => {
+          if (message.status === 'recognizing text') setScanStatus(`Reading card… ${Math.round(message.progress * 100)}%`)
+          else if (message.status) setScanStatus('Loading on-device reader…')
+        },
+      })
+      await worker.setParameters({ tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789/ -' })
+      const { data } = await worker.recognize(canvas)
+      const parsed = parseScannedCard(data.text)
+      if (!parsed.number && !parsed.expiryMonth) throw new Error('Could not read that card. Try brighter light, fill the frame, and keep the number flat.')
+      setForm(current => ({
+        ...current,
+        number: parsed.number || current.number,
+        expiryMonth: parsed.expiryMonth || current.expiryMonth,
+        expiryYear: parsed.expiryYear || current.expiryYear,
+        holderName: current.holderName || parsed.holderName,
+      }))
+      setScanStatus('Scan filled in. Check every digit before saving — the photo was not uploaded or stored.')
+      setToast('Card scan filled in — please check it')
+    } catch (err) {
+      setError(err.message || 'Card scan failed. You can still enter the card manually.')
+      setScanStatus('')
+    } finally {
+      await worker?.terminate().catch(() => {})
+      setScanning(false)
+    }
+  }
 
   const toggleReveal = async card => {
     if (revealed[card.id]) {
@@ -118,6 +167,17 @@ export default function CardVault({ setToast }) {
 
       {unlocked && adding && (
         <div className="card settings-card">
+          <div className="settings-actions" style={{ paddingTop: 0, marginBottom: 12 }}>
+            <label className="secondary-btn file-btn">
+              <Camera size={15} /> {scanning ? 'Scanning…' : 'Scan card with camera'}
+              <input type="file" accept="image/*" capture="environment" disabled={scanning}
+                onChange={event => { scanCard(event.target.files?.[0]); event.target.value = '' }} />
+            </label>
+          </div>
+          <p className="settings-note" style={{ marginTop: 0 }}>
+            The photo is read on this device and is not uploaded or stored. First scan loads the reader from GudzzOS itself.
+          </p>
+          {scanStatus && <p className="settings-note" role="status">{scanStatus}</p>}
           <div className="form-grid">
             <label className="form-field"><span>Label</span>
               <input value={form.label} onChange={e => setForm({ ...form, label: e.target.value })} placeholder="Main Visa" /></label>

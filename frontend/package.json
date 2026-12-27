@@ -9,15 +9,17 @@
     "lint": "eslint .",
     "test": "node --test src/lib/*.test.js",
     "preview": "vite preview",
-    "prebuild": "node scripts/generate-icons.mjs"
+    "prebuild": "node scripts/generate-icons.mjs && node scripts/copy-ocr-assets.mjs"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^6.0.0",
+    "@tesseract.js-data/eng": "^1.0.0",
     "lucide-react": "^1.96.0",
     "motion": "^15.0.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "recharts": "^3.11.3"
+    "recharts": "^3.11.3",
+    "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

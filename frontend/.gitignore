@@ -26,3 +26,6 @@ dist-ssr
 # Generated PWA icons (scripts/generate-icons.mjs)
 public/icon-*.png
 public/apple-touch-icon.png
+
+# Generated OCR engine (scripts/copy-ocr-assets.mjs)
+public/ocr/
