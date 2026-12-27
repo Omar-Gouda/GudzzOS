@@ -18,6 +18,7 @@ export default function Dashboard({
   editTask, navigate, toggleHabit, editItem,
 }) {
   const [capture, setCapture] = useState('')
+  const [captureOpen, setCaptureOpen] = useState(false)
   const [widgetsCollapsed, setWidgetsCollapsed] = useState(() => localStorage.getItem('gudzzos-home-widgets') === 'collapsed')
   const today = todayKey()
   const activeTasks = (data.tasks || []).filter(isActive)
@@ -53,7 +54,12 @@ export default function Dashboard({
         </div>
       </div>
 
-      <form className="quick-capture" onSubmit={submitCapture}>
+      {!captureOpen && (
+        <button type="button" className="quick-capture-toggle" onClick={() => setCaptureOpen(true)}>
+          <Plus size={14} /> Quick capture
+        </button>
+      )}
+      <form className={`quick-capture ${captureOpen ? 'open' : ''}`} onSubmit={submitCapture}>
         <input
           aria-label="Quick capture a task"
           placeholder="Quick capture: Call Ahmed tomorrow at 6pm #work 30m"
