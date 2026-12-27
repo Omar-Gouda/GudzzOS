@@ -226,3 +226,5 @@ Mobile uses one contextual floating + action per page instead of repeated New/Cr
 Collection and Finance pages show only a few primary tabs, with the rest under a compact More picker; tab bars scroll smoothly with snap. The card vault scanner is live: hold the card in the camera frame, frames are read on-device, and the frame lights green when a checksum-valid number is picked up before the form is filled for confirmation.
 
 Live scanning crops to the card frame, upscales, and cycles normal/inverted/threshold OCR passes with different page-segmentation modes, merging expiry/holder across attempts; Capture now forces a deeper multi-pass read and a torch toggle appears when the camera supports it.
+
+The scanner overlay is compact (status pill plus one small control row) so the card stays visible; Chrome's native on-device TextDetector is tried first when available, with OCR passes including a rotated pass as fallback.

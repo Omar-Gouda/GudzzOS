@@ -95,19 +95,26 @@ export default function CardVault({ setToast }) {
   // Crop to the card frame, upscale, and render one OCR-friendly variant.
   // Real cards fail in different ways (shiny, embossed, light-on-dark), so
   // attempts cycle through normal / inverted / threshold renderings.
-  const frameCanvas = (source, sourceWidth, sourceHeight, variant) => {
+  const frameCanvas = (source, sourceWidth, sourceHeight, variant, rotate = 0) => {
     const cropWidth = sourceWidth * 0.94
     const cropHeight = Math.min(sourceHeight * 0.92, cropWidth / 1.586)
     const cropX = (sourceWidth - cropWidth) / 2
     const cropY = (sourceHeight - cropHeight) / 2
     const canvas = document.createElement('canvas')
-    canvas.width = 1600
-    canvas.height = Math.round(1600 * cropHeight / cropWidth)
+    const outWidth = 1280
+    const outHeight = Math.round(outWidth * cropHeight / cropWidth)
+    canvas.width = rotate ? outHeight : outWidth
+    canvas.height = rotate ? outWidth : outHeight
     const context = canvas.getContext('2d')
+    if (rotate) {
+      context.translate(canvas.width / 2, canvas.height / 2)
+      context.rotate(rotate * Math.PI / 180)
+      context.translate(-outWidth / 2, -outHeight / 2)
+    }
     context.filter = variant === 'invert'
       ? 'grayscale(1) invert(1) contrast(1.3)'
       : 'grayscale(1) contrast(1.35) brightness(1.05)'
-    context.drawImage(source, cropX, cropY, cropWidth, cropHeight, 0, 0, canvas.width, canvas.height)
+    context.drawImage(source, cropX, cropY, cropWidth, cropHeight, 0, 0, outWidth, outHeight)
     if (variant === 'threshold') {
       const image = context.getImageData(0, 0, canvas.width, canvas.height)
       const data = image.data
@@ -167,8 +174,10 @@ export default function CardVault({ setToast }) {
         if (video && video.srcObject !== stream) { video.srcObject = stream; video.play().catch(() => {}) }
         await new Promise(resolve => setTimeout(resolve, 100))
       }
-      const variants = ['normal', 'invert', 'threshold', 'normal']
-      const psms = [6, 6, 11, 11]
+      const variants = ['normal', 'invert', 'threshold', 'normal', 'normal']
+      const psms = [6, 6, 11, 11, 6]
+      const rotations = [0, 0, 0, 0, 90]
+      const textDetector = 'TextDetector' in window ? new window.TextDetector() : null
       let attempt = 0
       let best = { number: '', expiryMonth: '', expiryYear: '', holderName: '' }
       const startedAt = Date.now()
@@ -177,10 +186,22 @@ export default function CardVault({ setToast }) {
         if (!video || video.readyState < 2) { await new Promise(r => setTimeout(r, 200)); continue }
         const deepPass = captureNowRef.current
         captureNowRef.current = false
-        const passes = deepPass ? variants.length : 1
+        if (textDetector) {
+          try {
+            const blocks = await textDetector.detect(video)
+            const parsed = parseScannedCard(blocks.map(block => block.rawValue).join('\n'))
+            best = {
+              number: parsed.number || best.number,
+              expiryMonth: parsed.expiryMonth || best.expiryMonth,
+              expiryYear: parsed.expiryYear || best.expiryYear,
+              holderName: parsed.holderName || best.holderName,
+            }
+          } catch { /* fall through to OCR */ }
+        }
+        const passes = best.number ? 0 : (deepPass ? variants.length : 1)
         for (let pass = 0; pass < passes && !liveStopRef.current; pass += 1) {
           const index = (attempt + pass) % variants.length
-          const canvas = frameCanvas(video, video.videoWidth, video.videoHeight, variants[index])
+          const canvas = frameCanvas(video, video.videoWidth, video.videoHeight, variants[index], rotations[index])
           const parsed = await recognizeVariant(worker, canvas, psms[index])
           best = {
             number: parsed.number || best.number,
@@ -343,11 +364,13 @@ export default function CardVault({ setToast }) {
               <div className="live-scanner-frame" aria-hidden="true">
                 <span className="live-scanner-line" />
               </div>
+              <div className="live-scanner-status">
+                {liveState === 'found'
+                  ? <><Check size={14} /> Card picked up</>
+                  : 'Align card in frame'}
+              </div>
               <div className="live-scanner-bar">
-                <span>{liveState === 'found'
-                  ? <><Check size={15} /> Card picked up</>
-                  : 'Hold the card inside the frame…'}</span>
-                <span style={{ display: 'inline-flex', gap: 6 }}>
+                <span className="live-scanner-actions">
                   {torchSupported && (
                     <button className="secondary-btn" aria-pressed={torchOn} onClick={toggleTorch}>
                       <Flashlight size={14} /> {torchOn ? 'Torch off' : 'Torch'}
