@@ -7,6 +7,7 @@ import './styles/ui-primitives.css'
 import './styles/glass.css'
 import './styles/planning.css'
 import './styles/growth.css'
+import './styles/finance-bundle.css'
 import { useWorkspace } from './hooks/useWorkspace.js'
 import { sections, singular, subtitle } from './lib/sections.js'
 import { getCurrency } from './lib/currency.js'
@@ -217,6 +218,7 @@ export default function App() {
                   <FinanceAnalytics
                     data={activeData} add={startAdd} remove={workspace.removeItem}
                     editItem={item => startEdit(item.kind, item)} setToast={workspace.setToast}
+                    importFinance={workspace.importFinance}
                   />
                 </Suspense>
               ) : page === 'Settings' ? (

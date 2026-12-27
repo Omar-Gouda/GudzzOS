@@ -8,14 +8,14 @@ import { habitSchedule, studyMinutes } from '../../lib/growth.js'
 import { todayKey } from '../../lib/workspace.js'
 
 const today = () => { const date = new Date(); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}` }
-const types = { tasks: 'task', events: 'event', notes: 'note', reminders: 'reminder', income: 'income source', debts: 'debt', expenses: 'expense', courses: 'course', goals: 'goal', habits: 'habit', projects: 'project', wallet: 'card reference' }
+const types = { tasks: 'task', events: 'event', notes: 'note', reminders: 'reminder', income: 'income source', debts: 'debt', expenses: 'expense', budgets: 'budget', savings: 'savings goal', courses: 'course', goals: 'goal', habits: 'habit', projects: 'project', wallet: 'card reference' }
 const localDate = timestamp => { const date = new Date(timestamp); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}` }
 
 /** Shared CRUD dialog. Card records deliberately have no PAN or CVV inputs. */
 export default function ItemModal({ kind, item, initialValues = {}, data = {}, onClose, onSave, onDelete }) {
   const oldNotification = item?.details?.notificationAt
   const [form, setForm] = useState(() => ({
-    title: item?.title || initialValues.title || '', description: item?.description || '', date: item?.date || initialValues.date || (['income', 'debts', 'expenses'].includes(kind) ? today() : ''),
+    title: item?.title || initialValues.title || '', description: item?.description || '', date: item?.date || initialValues.date || (['income', 'debts', 'expenses', 'budgets', 'savings'].includes(kind) ? today() : ''),
     time: item?.details?.time || item?.time || initialValues.time || initialValues.details?.time || '', durationMinutes: item?.details?.durationMinutes || 60, category: item?.category || '', amount: item?.amount || '', recurrence: item?.recurrence || initialValues.recurrence || '',
     status: item?.status || (kind === 'debts' ? 'unpaid' : 'expected'), progress: item?.progress || 0, priority: item?.priority || initialValues.priority || 'Normal', done: item?.done || false,
     tags: recordTags(item || { details: initialValues.details }).join(', '), estimateMinutes: item?.details?.estimateMinutes || initialValues.details?.estimateMinutes || '', top3: item?.details?.top3Date === todayKey() || initialValues.details?.top3Date === todayKey(),
@@ -26,13 +26,16 @@ export default function ItemModal({ kind, item, initialValues = {}, data = {}, o
     linkedTaskIds: item?.details?.linkedTaskIds || [], linkedProjectIds: item?.details?.linkedProjectIds || [],
     linkedNoteIds: item?.details?.linkedNoteIds || [], pinned: Boolean(item?.details?.pinned),
     studyMinutes: '',
+    subscription: Boolean(item?.details?.subscription), targetAmount: item?.details?.targetAmount || '',
+    totalAmount: item?.details?.totalAmount || '', paidAmount: item?.details?.paidAmount || '',
+    receipt: item?.details?.receipt || null,
     holderName: item?.details?.holderName || '', lastFour: item?.details?.lastFour || '', expiryMonth: item?.details?.expiryMonth || '', expiryYear: item?.details?.expiryYear || '', billingLabel: item?.details?.billingLabel || '',
     notificationEnabled: Boolean(oldNotification) || (['tasks', 'events', 'reminders'].includes(kind) && Boolean(item?.date || initialValues.date)), notificationDate: oldNotification ? localDate(oldNotification) : item?.date || initialValues.date || today(), notificationTime: oldNotification ? `${String(new Date(oldNotification).getHours()).padStart(2, '0')}:${String(new Date(oldNotification).getMinutes()).padStart(2, '0')}` : item?.details?.time || item?.time || initialValues.time || '09:00',
   }))
   const [validationError, setValidationError] = useState('')
   const update = (key, value) => setForm(current => ({ ...current, [key]: value }))
   const title = types[kind] || 'item'
-  const hasAmount = ['income', 'debts', 'expenses'].includes(kind)
+  const hasAmount = ['income', 'debts', 'expenses', 'budgets', 'savings'].includes(kind)
   const hasProgress = ['goals', 'courses', 'projects'].includes(kind)
   const hasSubtasks = ['tasks', 'goals', 'courses', 'projects'].includes(kind)
   const canNotify = ['tasks', 'events', 'reminders'].includes(kind)
@@ -71,6 +74,16 @@ export default function ItemModal({ kind, item, initialValues = {}, data = {}, o
     if (kind === 'courses' && Number(form.studyMinutes)) {
       details.studySessions = [...(details.studySessions || []), { date: todayKey(), minutes: Number(form.studyMinutes) }]
     }
+    if (kind === 'expenses') details.subscription = form.subscription
+    if (kind === 'savings') details.targetAmount = Number(form.targetAmount || 0)
+    if (kind === 'debts') {
+      details.totalAmount = Number(form.totalAmount || form.amount || 0)
+      details.paidAmount = Number(form.paidAmount || 0)
+    }
+    if (['income', 'debts', 'expenses'].includes(kind)) {
+      if (form.receipt) details.receipt = form.receipt
+      else delete details.receipt
+    }
     if (form.notificationEnabled && form.notificationDate && form.notificationTime) {
       const [year, month, day] = form.notificationDate.split('-').map(Number)
       const [hour, minute] = form.notificationTime.split(':').map(Number)
@@ -104,6 +117,11 @@ export default function ItemModal({ kind, item, initialValues = {}, data = {}, o
     delete record.linkedNoteIds
     delete record.pinned
     delete record.studyMinutes
+    delete record.subscription
+    delete record.targetAmount
+    delete record.totalAmount
+    delete record.paidAmount
+    delete record.receipt
     onSave({ ...record, title: form.title.trim(), ...(hasAmount ? { amount: Number(form.amount || 0) } : {}), ...(hasProgress ? { progress: Number(form.progress || 0) } : {}), details })
   }
 
@@ -129,9 +147,9 @@ export default function ItemModal({ kind, item, initialValues = {}, data = {}, o
           {kind !== 'notes' && <label className="form-field"><span>Date{['events', 'reminders'].includes(kind) ? '' : ' (optional)'}</span><DatePicker label={`Choose ${title} date`} value={form.date} onChange={date => { update('date', date); if (canNotify && date) { update('notificationDate', date); update('notificationEnabled', true) } else if (canNotify) update('notificationEnabled', false) }} clearable={!['events', 'reminders'].includes(kind)}/></label>}
           {['tasks', 'events', 'reminders'].includes(kind) && <label className="form-field"><span>Time (optional)</span><TimePicker label="Choose time" value={form.time} onChange={time => { update('time', time); if (time) update('notificationTime', time) }}/></label>}
           {kind === 'events' && <label className="form-field"><span>Duration (minutes)</span><input type="number" min="15" max="1440" step="15" value={form.durationMinutes} onChange={event => update('durationMinutes', event.target.value)}/></label>}
-          {hasAmount && <label className="form-field"><span>Amount</span><input type="number" min="0" step="0.01" required value={form.amount} onChange={event => update('amount', event.target.value)}/></label>}
+          {hasAmount && <label className="form-field"><span>{{ budgets: 'Monthly limit', savings: 'Saved so far', debts: 'Payment amount' }[kind] || 'Amount'}</span><input type="number" min="0" step="0.01" required value={form.amount} onChange={event => update('amount', event.target.value)}/></label>}
           <label className="form-field"><span>{kind === 'notes' ? 'Folder' : 'Category'}</span><input maxLength={120} value={form.category} onChange={event => update('category', event.target.value)}/></label>
-          {['tasks', 'income', 'debts', 'events', 'reminders'].includes(kind) && <label className="form-field"><span>Recurrence</span><select value={form.recurrence} onChange={event => update('recurrence', event.target.value)}><option value="">One time</option>{['daily', 'weekly', 'monthly', 'yearly'].map(value => <option key={value} value={value}>{value}</option>)}</select></label>}
+          {['tasks', 'income', 'debts', 'expenses', 'events', 'reminders'].includes(kind) && <label className="form-field"><span>Recurrence</span><select value={form.recurrence} onChange={event => update('recurrence', event.target.value)}><option value="">One time</option>{['daily', 'weekly', 'monthly', 'yearly'].map(value => <option key={value} value={value}>{value}</option>)}</select></label>}
           {['income', 'debts'].includes(kind) && <label className="form-field"><span>{kind === 'income' ? 'Receipt status' : 'Payment status'}</span><select value={form.status} onChange={event => update('status', event.target.value)}>{kind === 'income' ? <><option value="expected">Expected</option><option value="received">Received</option></> : <><option value="unpaid">Unpaid</option><option value="paid">Paid</option></>}</select></label>}
           {kind === 'tasks' && <label className="form-field"><span>Priority</span><select value={form.priority} onChange={event => update('priority', event.target.value)}><option>Low</option><option>Normal</option><option>High</option></select></label>}
           {hasProgress && <label className="form-field"><span>Progress · {form.progress}%</span><input type="range" min="0" max="100" value={form.progress} onChange={event => update('progress', event.target.value)}/></label>}
@@ -140,8 +158,27 @@ export default function ItemModal({ kind, item, initialValues = {}, data = {}, o
           {['goals', 'projects', 'courses'].includes(kind) && <label className="form-field"><span>Status</span><select value={form.growthStatus} onChange={event => update('growthStatus', event.target.value)}>{(kind === 'courses' ? ['Learning', 'Paused', 'Completed'] : ['Active', 'Paused', 'Completed']).map(value => <option key={value}>{value}</option>)}</select></label>}
           {kind === 'habits' && <label className="form-field"><span>Schedule</span><select value={form.scheduleType} onChange={event => update('scheduleType', event.target.value)}><option value="daily">Specific days</option><option value="weekly">Times per week</option></select></label>}
           {kind === 'habits' && form.scheduleType === 'weekly' && <label className="form-field"><span>Target per week</span><input type="number" min="1" max="7" value={form.targetPerWeek} onChange={event => update('targetPerWeek', event.target.value)}/></label>}
+          {kind === 'savings' && <label className="form-field"><span>Target amount</span><input type="number" min="0" step="0.01" value={form.targetAmount} onChange={event => update('targetAmount', event.target.value)}/></label>}
+          {kind === 'debts' && <label className="form-field"><span>Total debt balance</span><input type="number" min="0" step="0.01" placeholder="Total owed" value={form.totalAmount} onChange={event => update('totalAmount', event.target.value)}/></label>}
+          {kind === 'debts' && <label className="form-field"><span>Paid so far</span><input type="number" min="0" step="0.01" value={form.paidAmount} onChange={event => update('paidAmount', event.target.value)}/></label>}
           {kind === 'courses' && <label className="form-field"><span>Log study minutes today · {studyMinutes(item)} total</span><input type="number" min="1" max="1440" placeholder="25" value={form.studyMinutes} onChange={event => update('studyMinutes', event.target.value)}/></label>}
         </div>
+        {kind === 'expenses' && <label className="setting-line planning-toggle"><div><b>Subscription</b><span>Track this recurring expense in the subscriptions summary.</span></div><input type="checkbox" checked={form.subscription} onChange={event => update('subscription', event.target.checked)}/></label>}
+        {['income', 'debts', 'expenses'].includes(kind) && <section className="growth-editor receipt-editor" aria-label="Receipt attachment">
+          <div className="subtask-heading"><b>Receipt</b><span>{form.receipt ? form.receipt.name : 'Image or PDF, up to 1.5 MB'}</span></div>
+          <div className="receipt-actions">
+            <label className="secondary-btn file-btn">Attach receipt<input type="file" accept="image/*,.pdf" onChange={event => {
+              const file = event.target.files?.[0]
+              if (!file) return
+              if (file.size > 1_500_000) { setValidationError('Receipt must be 1.5 MB or smaller.'); return }
+              const reader = new FileReader()
+              reader.onload = () => update('receipt', { name: file.name, type: file.type, dataUrl: reader.result })
+              reader.readAsDataURL(file)
+            }}/></label>
+            {form.receipt && <a className="secondary-btn" href={form.receipt.dataUrl} target="_blank" rel="noreferrer">View</a>}
+            {form.receipt && <button type="button" className="secondary-btn" onClick={() => update('receipt', null)}>Remove</button>}
+          </div>
+        </section>}
         {kind === 'tasks' && <label className="setting-line planning-toggle"><div><b>Top 3 today</b><span>Pin this as one of today’s three priorities.</span></div><input type="checkbox" checked={form.top3} onChange={event => update('top3', event.target.checked)}/></label>}
         {kind === 'habits' && form.scheduleType === 'daily' && <section className="growth-editor" aria-label="Habit days">
           <div className="subtask-heading"><b>Due on</b><span>{form.scheduleDays.length} day{form.scheduleDays.length === 1 ? '' : 's'} a week</span></div>

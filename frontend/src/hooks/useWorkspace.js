@@ -434,6 +434,30 @@ export function useWorkspace() {
     }))
     if (record) undoToast(`Logged ${amount} study minutes`, before)
   }
+  const importFinance = rows => {
+    const valid = rows.filter(row => ['income', 'debts', 'expenses', 'budgets', 'savings'].includes(row.kind))
+    if (!valid.length) {
+      setToast('No finance rows found in that CSV')
+      return 0
+    }
+    const before = snapshot()
+    const grouped = {}
+    for (const row of valid) {
+      const { kind, ...item } = row
+      const record = {
+        ...item, kind, id: makeId(), createdAt: Date.now(), updatedAt: Date.now(),
+        status: item.status || (kind === 'income' ? 'expected' : kind === 'debts' ? 'unpaid' : ''),
+        details: {},
+      }
+      grouped[kind] = [record, ...(grouped[kind] || [])]
+    }
+    setData(prev => ({
+      ...prev,
+      ...Object.fromEntries(Object.entries(grouped).map(([kind, records]) => [kind, [...records, ...prev[kind]]])),
+    }))
+    undoToast(`Imported ${valid.length} finance record${valid.length === 1 ? '' : 's'}`, before)
+    return valid.length
+  }
   const quickCapture = text => {
     const parsed = parseQuickCapture(text)
     if (!parsed.title) {
@@ -459,6 +483,6 @@ export function useWorkspace() {
     data, ready, sync, online, user, authReady, pendingCount, toast, setToast,
     signIn, signOut, mergeLocalToServer,
     saveItem, removeItem, archiveItem, restoreItem, rescheduleItem, toggleTask,
-    toggleTop3, rolloverOverdue, quickCapture, toggleHabit, togglePin, logStudy, setGoogleEventId,
+    toggleTop3, rolloverOverdue, quickCapture, toggleHabit, togglePin, logStudy, importFinance, setGoogleEventId,
   }
 }
