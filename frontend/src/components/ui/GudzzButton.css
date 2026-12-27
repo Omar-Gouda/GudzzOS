@@ -1,0 +1,92 @@
+/* 
+  From Uiverse.io by shokat_2650
+  https://uiverse.io/shokat_2650/massive-snail-29
+  MIT License, Copyright (c) shokat_2650 (Shokat Javed)
+
+  Adapted for GudzzOS.
+*/
+
+.gudzz-button-wrap {
+  position: relative;
+  display: inline-block;
+}
+
+.gudzz-button {
+  position: relative;
+  z-index: 2;
+  min-height: 48px;
+  padding: 0 28px;
+
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+
+  color: var(--color-text-primary);
+  background: rgba(255, 255, 255, 0.85);
+
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  border-radius: var(--radius-pill);
+
+  box-shadow:
+    inset 0 1px 2px rgba(255, 255, 255, 0.9),
+    0 3px 8px rgba(30, 35, 45, 0.06);
+
+  font-weight: 600;
+  letter-spacing: 0.2px;
+
+  transition:
+    transform var(--transition-fast),
+    box-shadow var(--transition-fast),
+    background var(--transition-fast);
+}
+
+.gudzz-button:hover:not(:disabled) {
+  transform: translateY(-2px);
+
+  background: #FFFFFF;
+
+  box-shadow:
+    inset 0 1px 2px rgba(255, 255, 255, 0.9),
+    0 7px 16px rgba(30, 35, 45, 0.10);
+}
+
+.gudzz-button:active:not(:disabled) {
+  transform: translateY(1px);
+
+  box-shadow:
+    inset 0 2px 5px rgba(30, 35, 45, 0.08);
+}
+
+.gudzz-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.gudzz-button-shadow {
+  position: absolute;
+  z-index: 1;
+
+  width: 80%;
+  height: 12px;
+
+  bottom: -5px;
+  left: 10%;
+
+  background: rgba(30, 35, 45, 0.15);
+  filter: blur(9px);
+  border-radius: var(--radius-pill);
+
+  transition:
+    opacity var(--transition-fast),
+    transform var(--transition-fast);
+}
+
+.gudzz-button-wrap:hover .gudzz-button-shadow {
+  opacity: 0.7;
+  transform: translateY(3px);
+}
+
+.gudzz-button:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 4px;
+}
