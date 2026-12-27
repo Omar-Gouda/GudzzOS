@@ -4,6 +4,7 @@ import {
   Star, Tag, Trash2,
 } from 'lucide-react'
 import { motion } from 'motion/react'
+import OverflowTabs from './ui/OverflowTabs.jsx'
 import { countLabel, sections, singular } from '../lib/sections.js'
 import { formatCurrency } from '../lib/currency.js'
 import { formatDate, todayKey } from '../lib/workspace.js'
@@ -85,15 +86,20 @@ export default function Collection({
   })
   const bulkArchive = () => { selected.forEach(id => archive(kind, id)); setSelected(new Set()); setBulkMode(false) }
   const bulkTrash = () => { selected.forEach(id => remove(kind, id)); setSelected(new Set()); setBulkMode(false) }
-  const filters = page === 'Tasks'
-    ? ['Today', 'Top 3', 'Overdue', 'Open', 'All', 'Completed', 'Archived', 'Trash']
+  const primaryFilters = page === 'Tasks'
+    ? ['Today', 'Open', 'All']
     : page === 'Habits'
-      ? ['Today', 'All', 'Archived', 'Trash']
+      ? ['Today', 'All']
       : page === 'Notes'
-        ? ['All', 'Pinned', 'Archived', 'Trash']
+        ? ['All', 'Pinned']
         : ['Goals', 'Projects', 'Learning'].includes(page)
-          ? ['Active', 'Completed', 'All', 'Archived', 'Trash']
-          : ['All', 'Archived', 'Trash']
+          ? ['Active', 'All']
+          : ['All']
+  const overflowFilters = page === 'Tasks'
+    ? ['Top 3', 'Overdue', 'Completed', 'Archived', 'Trash']
+    : ['Goals', 'Projects', 'Learning'].includes(page)
+      ? ['Completed', 'Archived', 'Trash']
+      : ['Archived', 'Trash']
   const Icon = sections[page]?.icon || Tag
 
   const subtitleFor = item => {
@@ -149,13 +155,14 @@ export default function Collection({
   return (
     <>
       <div className="collection-toolbar">
-        <div className="filter-tabs" aria-label={`${page} smart lists`}>
-          {filters.map(f => (
-            <button key={f} className={filter === f ? 'selected' : ''} onClick={() => setFilter(f)}>
-              {f}{f === 'All' && <small>{list.filter(isActive).length}</small>}
-            </button>
-          ))}
-        </div>
+        <OverflowTabs
+          label={`${page} lists`}
+          primary={primaryFilters}
+          overflow={overflowFilters}
+          value={filter}
+          onChange={setFilter}
+          counts={{ All: list.filter(isActive).length }}
+        />
         <span className="result-count">{countLabel(filtered.length, page)}</span>
       </div>
 

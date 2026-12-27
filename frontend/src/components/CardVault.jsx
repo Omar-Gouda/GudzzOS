@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { Camera, Copy, Eye, EyeOff, Lock, Plus, ShieldCheck, Trash2, Unlock } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Camera, Check, Copy, Eye, EyeOff, Lock, Plus, ShieldCheck, Trash2, Unlock, X } from 'lucide-react'
 import {
   addVaultCard, formatCardNumber, listVaultCards, lockVault, removeVaultCard,
   revealVaultCard, setupVault, unlockVault, vaultExists, vaultUnlocked,
@@ -22,6 +22,12 @@ export default function CardVault({ setToast }) {
   const [revealed, setRevealed] = useState({})
   const [scanning, setScanning] = useState(false)
   const [scanStatus, setScanStatus] = useState('')
+  const [liveOpen, setLiveOpen] = useState(false)
+  const [liveState, setLiveState] = useState('idle') // idle | scanning | found
+  const videoRef = useRef(null)
+  const streamRef = useRef(null)
+  const workerRef = useRef(null)
+  const liveStopRef = useRef(false)
 
   // Reflect auto-lock in the UI.
   useEffect(() => {
@@ -59,6 +65,96 @@ export default function CardVault({ setToast }) {
     setToast('Card encrypted and saved on this device')
   })
 
+  const applyParsed = parsed => {
+    setForm(current => ({
+      ...current,
+      number: parsed.number || current.number,
+      expiryMonth: parsed.expiryMonth || current.expiryMonth,
+      expiryYear: parsed.expiryYear || current.expiryYear,
+      holderName: current.holderName || parsed.holderName,
+    }))
+    setScanStatus('Scan filled in. Check every digit before saving — nothing was uploaded or stored.')
+    setToast('Card scan filled in — please check it')
+  }
+
+  const stopLiveScan = async () => {
+    liveStopRef.current = true
+    streamRef.current?.getTracks().forEach(track => track.stop())
+    streamRef.current = null
+    await workerRef.current?.terminate().catch(() => {})
+    workerRef.current = null
+    setLiveOpen(false)
+    setLiveState('idle')
+    setScanning(false)
+  }
+
+  // Live scanner: hold the card inside the frame. Frames are OCR-read on
+  // this device until a checksum-valid number is found, then the frame
+  // lights green and the form is filled for confirmation.
+  const startLiveScan = async () => {
+    setError(''); setLiveOpen(true); setLiveState('scanning'); setScanning(true)
+    setScanStatus('Hold the card inside the frame, flat and well lit…')
+    liveStopRef.current = false
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 960 } },
+        audio: false,
+      })
+      if (liveStopRef.current) { stream.getTracks().forEach(track => track.stop()); return }
+      streamRef.current = stream
+      const { createWorker } = await import('tesseract.js')
+      const worker = await createWorker('eng', 1, {
+        workerPath: '/ocr/worker.min.js', corePath: '/ocr', langPath: '/ocr',
+      })
+      await worker.setParameters({ tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789/ -' })
+      workerRef.current = worker
+      // Wait for the video element + first frame.
+      for (let i = 0; i < 50 && !liveStopRef.current; i += 1) {
+        const video = videoRef.current
+        if (video && video.readyState >= 2) break
+        if (video && video.srcObject !== stream) { video.srcObject = stream; video.play().catch(() => {}) }
+        await new Promise(resolve => setTimeout(resolve, 100))
+      }
+      while (!liveStopRef.current) {
+        const video = videoRef.current
+        if (!video || video.readyState < 2) { await new Promise(r => setTimeout(r, 200)); continue }
+        const scale = Math.min(1, 1280 / video.videoWidth)
+        const canvas = document.createElement('canvas')
+        canvas.width = Math.round(video.videoWidth * scale)
+        canvas.height = Math.round(video.videoHeight * scale)
+        const context = canvas.getContext('2d')
+        context.filter = 'grayscale(1) contrast(1.25)'
+        context.drawImage(video, 0, 0, canvas.width, canvas.height)
+        const { data } = await worker.recognize(canvas)
+        if (liveStopRef.current) break
+        const parsed = parseScannedCard(data.text)
+        if (parsed.number) {
+          setLiveState('found')
+          setScanStatus('Card picked up — filling the form…')
+          navigator.vibrate?.(80)
+          applyParsed(parsed)
+          await new Promise(r => setTimeout(r, 900))
+          await stopLiveScan()
+          return
+        }
+        await new Promise(r => setTimeout(r, 350))
+      }
+    } catch (err) {
+      if (!liveStopRef.current) {
+        setError(err.name === 'NotAllowedError'
+          ? 'Camera permission was blocked. Allow camera access, or use a photo instead below.'
+          : (err.message || 'Live scan failed. You can use a photo or enter the card manually.'))
+      }
+      await stopLiveScan()
+    }
+  }
+
+  useEffect(() => () => {
+    liveStopRef.current = true
+    streamRef.current?.getTracks().forEach(track => track.stop())
+    workerRef.current?.terminate().catch(() => {})
+  }, [])
+
   const scanCard = async file => {
     if (!file) return
     setError(''); setScanning(true); setScanStatus('Preparing photo on this device…')
@@ -87,15 +183,7 @@ export default function CardVault({ setToast }) {
       const { data } = await worker.recognize(canvas)
       const parsed = parseScannedCard(data.text)
       if (!parsed.number && !parsed.expiryMonth) throw new Error('Could not read that card. Try brighter light, fill the frame, and keep the number flat.')
-      setForm(current => ({
-        ...current,
-        number: parsed.number || current.number,
-        expiryMonth: parsed.expiryMonth || current.expiryMonth,
-        expiryYear: parsed.expiryYear || current.expiryYear,
-        holderName: current.holderName || parsed.holderName,
-      }))
-      setScanStatus('Scan filled in. Check every digit before saving — the photo was not uploaded or stored.')
-      setToast('Card scan filled in — please check it')
+      applyParsed(parsed)
     } catch (err) {
       setError(err.message || 'Card scan failed. You can still enter the card manually.')
       setScanStatus('')
@@ -167,15 +255,34 @@ export default function CardVault({ setToast }) {
 
       {unlocked && adding && (
         <div className="card settings-card">
-          <div className="settings-actions" style={{ paddingTop: 0, marginBottom: 12 }}>
-            <label className="secondary-btn file-btn">
-              <Camera size={15} /> {scanning ? 'Scanning…' : 'Scan card with camera'}
-              <input type="file" accept="image/*" capture="environment" disabled={scanning}
-                onChange={event => { scanCard(event.target.files?.[0]); event.target.value = '' }} />
-            </label>
-          </div>
+          {!liveOpen && (
+            <div className="settings-actions" style={{ paddingTop: 0, marginBottom: 12 }}>
+              <button className="primary-btn" disabled={scanning} onClick={startLiveScan}>
+                <Camera size={15} /> Scan card
+              </button>
+              <label className="secondary-btn file-btn">
+                Use a photo
+                <input type="file" accept="image/*" capture="environment" disabled={scanning}
+                  onChange={event => { scanCard(event.target.files?.[0]); event.target.value = '' }} />
+              </label>
+            </div>
+          )}
+          {liveOpen && (
+            <div className={`live-scanner ${liveState === 'found' ? 'found' : ''}`}>
+              <video ref={videoRef} autoPlay playsInline muted />
+              <div className="live-scanner-frame" aria-hidden="true">
+                <span className="live-scanner-line" />
+              </div>
+              <div className="live-scanner-bar">
+                <span>{liveState === 'found'
+                  ? <><Check size={15} /> Card picked up</>
+                  : 'Hold the card inside the frame…'}</span>
+                <button className="secondary-btn" onClick={stopLiveScan}><X size={14} /> Cancel</button>
+              </div>
+            </div>
+          )}
           <p className="settings-note" style={{ marginTop: 0 }}>
-            The photo is read on this device and is not uploaded or stored. First scan loads the reader from GudzzOS itself.
+            Scanning happens on this device; frames are not uploaded or stored. The frame lights green when the card details are picked up.
           </p>
           {scanStatus && <p className="settings-note" role="status">{scanStatus}</p>}
           <div className="form-grid">

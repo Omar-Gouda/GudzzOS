@@ -222,3 +222,5 @@ Mobile editors hide the floating quick-add button while a form, search or More m
 The encrypted card vault can fill the add-card form from a camera photo using on-device OCR. The image is processed locally, never uploaded or stored, the parsed number must pass checksum validation, and the user confirms the fields before encryption. CVV is still never collected.
 
 Mobile uses one contextual floating + action per page instead of repeated New/Create buttons, compact filter/sort controls, and no density toggle, keeping pages calmer and easier to scan.
+
+Collection and Finance pages show only a few primary tabs, with the rest under a compact More picker; tab bars scroll smoothly with snap. The card vault scanner is live: hold the card in the camera frame, frames are read on-device, and the frame lights green when a checksum-valid number is picked up before the form is filled for confirmation.
