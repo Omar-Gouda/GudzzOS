@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { CalendarSync } from 'lucide-react'
 import {
   GCAL_KINDS, disconnectGcal, gcalConnected, getGcalConfig, lastGcalResult,
-  fetchGoogleEvent, recordGcalResult, requestGcalToken, setGcalConfig, syncRecordToGoogle,
+  fetchGoogleEvent, listTodayGoogleEvents, recordGcalResult, requestGcalToken, setGcalConfig, syncRecordToGoogle,
 } from '../lib/googleCalendar.js'
 
 /**
@@ -70,6 +70,16 @@ export default function GoogleCalendarSettings({ data, setToast, onGoogleEventId
     } finally { setBusy(false) }
   }
 
+  const listToday = async () => {
+    setBusy(true); setStatus('Listing today’s events from Google…')
+    try {
+      const items = await listTodayGoogleEvents()
+      setStatus(items.length ? `Google API sees today: ${items.join(' · ')}` : 'Google API sees no events today on your primary calendar.')
+    } catch (error) {
+      setStatus(`List failed: ${error.message}`)
+    } finally { setBusy(false) }
+  }
+
   const disconnect = () => {
     disconnectGcal()
     setConfig(getGcalConfig())
@@ -126,6 +136,7 @@ export default function GoogleCalendarSettings({ data, setToast, onGoogleEventId
               <button className="primary-btn" disabled={busy} onClick={syncAll}>Sync existing items now</button>
               <button className="secondary-btn" disabled={busy} onClick={sendTest}>Send test event</button>
               <button className="secondary-btn" disabled={busy} onClick={verifyTest}>Verify test event</button>
+              <button className="secondary-btn" disabled={busy} onClick={listToday}>List today from Google</button>
               <button className="secondary-btn" disabled={busy} onClick={disconnect}>Disconnect</button>
             </>}
       </div>

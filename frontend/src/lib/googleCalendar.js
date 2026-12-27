@@ -190,3 +190,18 @@ export async function fetchGoogleEvent(eventId) {
   if (!response.ok) return null
   return response.json()
 }
+
+/** List today's primary-calendar events via API (diagnostics). */
+export async function listTodayGoogleEvents() {
+  const config = getGcalConfig()
+  const calendar = encodeURIComponent(config.calendarId || 'primary')
+  const start = new Date(); start.setHours(0, 0, 0, 0)
+  const end = new Date(start); end.setDate(end.getDate() + 2)
+  const params = new URLSearchParams({
+    timeMin: start.toISOString(), timeMax: end.toISOString(),
+    singleEvents: 'true', orderBy: 'startTime', maxResults: '50',
+  })
+  const response = await calendarFetch(`/calendars/${calendar}/events?${params}`)
+  const data = await response.json()
+  return (data.items || []).map(item => `${item.summary} @ ${item.start?.dateTime || item.start?.date}`)
+}
