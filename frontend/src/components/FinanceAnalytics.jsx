@@ -4,6 +4,7 @@ import { ArrowDownLeft, ArrowUpRight, CalendarDays, CreditCard, Minus, Plus, Tre
 import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { expenseDistribution, monthSummary, percentChange, yearSummary } from '../lib/finance.js'
 import FinanceWallet from './FinanceWallet.jsx'
+import CardVault from './CardVault.jsx'
 import { DateRangePicker } from './ui/DatePicker.jsx'
 
 const COLORS = ['#262626','#525252','#777','#a3a3a3','#c4c4c4','#dedede']
@@ -17,7 +18,7 @@ function Change({ current, previous, inverse = false }) {
 }
 function ChartCard({ label, title, children, className = '' }) { return <section className={`card finance-chart-card ${className}`}><div className="section-title"><div><div className="eyebrow">{label}</div><h3>{title}</h3></div></div><div className="finance-chart">{children}</div></section> }
 
-export default function FinanceAnalytics({ data, add, remove, editItem }) {
+export default function FinanceAnalytics({ data, add, remove, editItem, setToast }) {
   const currentDate = new Date()
   const [tab, setTab] = useState('Overview')
   const [range, setRange] = useState({ startDate: '', endDate: '' })
@@ -50,7 +51,7 @@ export default function FinanceAnalytics({ data, add, remove, editItem }) {
   const axes = <><CartesianGrid strokeDasharray="3 4" vertical={false} stroke="#eaeaea"/><XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fill:'#888',fontSize:10 }}/><YAxis axisLine={false} tickLine={false} tick={{ fill:'#999',fontSize:9 }} tickFormatter={v=>v>=1000?`${(v/1000).toFixed(0)}k`:v}/><Tooltip formatter={value=>formatCurrency(value)} contentStyle={{border:'1px solid #e5e5e5',borderRadius:10,fontSize:11}}/></>
   return <>
     <div className="finance-control-row"><div className="finance-tabs">{['Overview','Income','Debts','Expenses','Card wallet'].map(name=><button key={name} className={tab===name?'selected':''} onClick={()=>setTab(name)}>{name}</button>)}</div><span className="finance-period"><CalendarDays size={14}/>{monthName} {currentDate.getFullYear()}</span></div>
-    {tab === 'Card wallet' && <FinanceWallet cards={data.wallet || []} add={() => add('wallet')} editItem={item => editItem({ ...item, kind: 'wallet' })} remove={id => remove('wallet', id)}/>}
+    {tab === 'Card wallet' && <><FinanceWallet cards={data.wallet || []} add={() => add('wallet')} editItem={item => editItem({ ...item, kind: 'wallet' })} remove={id => remove('wallet', id)}/><CardVault setToast={setToast} /></>}
     <div className="finance-summary"><div className="finance-balance"><div className="eyebrow">AVAILABLE BALANCE · {monthName.toUpperCase()}</div><strong>{formatCurrency(current.available)}</strong><span><span className="balance-dot"/>Received income − paid debts − daily expenses</span></div><div className="finance-stats">{[['Expected income',current.expectedIncome],['Received',current.receivedIncome],['Monthly debts',current.monthlyDebts],['Paid debts',current.paidDebts],['Daily expenses',current.dailyExpenses],['Remaining budget',current.remainingBudget]].map(([label,value])=><div key={label}><span>{label}</span><b>{formatCurrency(value)}</b></div>)}</div></div>
     {tab==='Overview' && <>
       <div className="comparison-grid">{[['Income',current.expectedIncome,previous.expectedIncome,false],['Expenses',current.dailyExpenses,previous.dailyExpenses,true],['Debts',current.monthlyDebts,previous.monthlyDebts,true],['Savings',current.savings,previous.savings,false]].map(([label,now,before,inverse])=><section className="card comparison-card" key={label}><span>{label}</span><b>{formatCurrency(now)}</b><Change current={now} previous={before} inverse={inverse}/></section>)}</div>
