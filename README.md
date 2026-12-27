@@ -220,3 +220,5 @@ The GudzzOS mark is the Glass G: layered gray glass panels around a white G on a
 Mobile editors hide the floating quick-add button while a form, search or More menu is open, centre within the viewport, and give buttons enough padding so labels do not touch their edges.
 
 The encrypted card vault can fill the add-card form from a camera photo using on-device OCR. The image is processed locally, never uploaded or stored, the parsed number must pass checksum validation, and the user confirms the fields before encryption. CVV is still never collected.
+
+Mobile uses one contextual floating + action per page instead of repeated New/Create buttons, compact filter/sort controls, and no density toggle, keeping pages calmer and easier to scan.

@@ -199,7 +199,7 @@ export default function App() {
                     : subtitle(page)}</p>
                 </div>
                 {page !== 'Settings' && (
-                  <button className="primary-btn" onClick={() => startAdd(page === 'Home' ? 'tasks' : config.kind)}>
+                  <button className="primary-btn page-new-btn" onClick={() => startAdd(page === 'Home' ? 'tasks' : config.kind)}>
                     <Plus size={16} />{page === 'Home' ? 'Quick add' : `New ${singular(page)}`}
                   </button>
                 )}
@@ -255,8 +255,9 @@ export default function App() {
         </div>
       </main>
 
-      {!modal && !searchOpen && !moreOpen && (
-        <button className="mobile-quick-add" aria-label="Quick add task" onClick={() => startAdd('tasks')}><Plus size={24}/></button>
+      {!modal && !searchOpen && !moreOpen && page !== 'Settings' && (
+        <button className="mobile-quick-add" aria-label={page === 'Home' ? 'Quick add task' : `New ${singular(page)}`}
+          onClick={() => startAdd(page === 'Home' ? 'tasks' : config.kind)}><Plus size={22}/></button>
       )}
       <MobileNav
         page={page} moreOpen={moreOpen}
