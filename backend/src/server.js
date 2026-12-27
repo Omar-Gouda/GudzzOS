@@ -20,13 +20,20 @@ const port = Number(process.env.PORT || 3001)
 const allowedOrigins = new Set((process.env.FRONTEND_ORIGIN || 'http://localhost:5173').split(',').map(value => value.trim()).filter(Boolean))
 if (!process.env.SESSION_SECRET || process.env.SESSION_SECRET.length < 32) throw new Error('SESSION_SECRET must have at least 32 characters')
 if (process.env.TRUST_PROXY === 'true') app.set('trust proxy', 1)
+// A Secure cookie is silently dropped by express-session on plain HTTP, which
+// made login appear to succeed while every sync request returned 401.
+// Default to Secure only when production runs behind the HTTPS proxy
+// (TRUST_PROXY=true, e.g. Cloudflare Tunnel); override with COOKIE_SECURE.
+const cookieSecure = process.env.COOKIE_SECURE !== undefined
+  ? process.env.COOKIE_SECURE === 'true'
+  : process.env.NODE_ENV === 'production' && process.env.TRUST_PROXY === 'true'
 app.disable('x-powered-by')
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'same-site' } }))
 app.use(cors({ origin(origin, callback) { if (!origin || allowedOrigins.has(origin)) callback(null, true); else callback(new Error('Origin is not allowed')) }, credentials: true }))
 app.use(express.json({ limit: '1mb' }))
 app.use(session({ name: 'gudzzos.sid', secret: process.env.SESSION_SECRET, resave: false, saveUninitialized: false,
   store: new PgStore({ pool, tableName: 'user_sessions', createTableIfMissing: true }),
-  cookie: { httpOnly: true, sameSite: 'strict', secure: process.env.NODE_ENV === 'production', maxAge: 7 * 24 * 60 * 60 * 1000 } }))
+  cookie: { httpOnly: true, sameSite: 'strict', secure: cookieSecure, maxAge: 7 * 24 * 60 * 60 * 1000 } }))
 
 const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: 'draft-8', legacyHeaders: false })
 const kinds = ['tasks','events','notes','reminders','income','debts','expenses','courses','goals','habits','projects','wallet']
@@ -75,7 +82,7 @@ authRoutes.get('/me', requireAuth, async (req, res) => {
   if (!result.rowCount) return res.status(401).json({ error: 'authentication_required' })
   res.json({ user: result.rows[0] })
 })
-authRoutes.post('/logout', requireAuth, (req, res, next) => req.session.destroy(error => error ? next(error) : res.clearCookie('gudzzos.sid', { httpOnly: true, sameSite: 'strict', secure: process.env.NODE_ENV === 'production' }).status(204).end()))
+authRoutes.post('/logout', requireAuth, (req, res, next) => req.session.destroy(error => error ? next(error) : res.clearCookie('gudzzos.sid', { httpOnly: true, sameSite: 'strict', secure: cookieSecure }).status(204).end()))
 app.use('/api/auth', authRoutes)
 
 const pushPublicKey = process.env.VAPID_PUBLIC_KEY || ''

@@ -14,9 +14,9 @@ flowchart LR
   G[Cloudflare Tunnel HTTPS] --> D
 ```
 
-The app preserves the existing IndexedDB workspace. When you sign in to the self-hosted API, local records are merged additively by record ID. Each changed record is version checked; concurrent conflicts use the server copy. IndexedDB remains available offline and queues CRUD operations until reconnect. PostgreSQL is authoritative for a signed-in, connected workspace. This sync implementation has not yet been exercised against a running PostgreSQL instance on this machine.
+The app preserves the existing IndexedDB workspace. When you sign in to the self-hosted API, local records are merged additively by record ID. Each changed record is version checked; concurrent conflicts use the server copy. IndexedDB remains available offline and queues CRUD operations until reconnect. PostgreSQL is authoritative for a signed-in, connected workspace. Sync was exercised end to end on 2026-12-27 against PostgreSQL with two separate browser profiles acting as two devices: a task created locally on device A merged on first sign-in, appeared on device B, and a note created on B appeared back on A after reload.
 
-Frontend responsibilities now live in dedicated Dashboard, Collection, CalendarView, FinanceAnalytics, FinanceWallet, SearchOverlay, NotificationsSettings, and shared UI modules. Finance math remains in `frontend/src/lib/finance.js`; local date, recurrence, and source-to-calendar projection rules are in `frontend/src/lib/`. API record validation and notification dispatch are separate from Express routes.
+Frontend structure: `App.jsx` only composes pages and owns routing/modal state. Workspace state, IndexedDB persistence, the pending-operation queue, server sync, and auth live in `frontend/src/hooks/useWorkspace.js` with storage primitives in `frontend/src/lib/db.js`. Page/section definitions are in `frontend/src/lib/sections.js`, Settings is `frontend/src/pages/SettingsPage.jsx`, layout pieces are in `frontend/src/components/layout/`, and feature components (Dashboard, Collection, CalendarView, FinanceAnalytics, FinanceWallet, SearchOverlay, NotificationsSettings) live in `frontend/src/components/`. Finance math remains in `frontend/src/lib/finance.js`; local date, recurrence, and source-to-calendar projection rules are in `frontend/src/lib/`. API record validation and notification dispatch are separate from Express routes.
 
 ## Run locally
 
@@ -61,6 +61,7 @@ Copy `backend/.env.example` to `backend/.env` and set:
 | `FRONTEND_ORIGIN` | Exact allowed browser origins, comma separated when needed. |
 | `ALLOW_REGISTRATION` | Set `true` for initial account creation; registration also closes after the first account exists. |
 | `TRUST_PROXY` | Set `true` only when the API is behind the configured Cloudflare HTTPS proxy. |
+| `COOKIE_SECURE` | Optional override for the session cookie's Secure flag. Unset = Secure only in production behind the HTTPS proxy. On plain HTTP a Secure cookie is silently dropped and sync returns 401, so do not force this on without HTTPS in front of the API. |
 | `POSTGRES_PASSWORD` | Docker Compose database password; use the same value in `DATABASE_URL`. |
 | `VAPID_PUBLIC_KEY` | Public Web Push application key; safe to return to signed-in clients. |
 | `VAPID_PRIVATE_KEY` | Private Web Push key; server only, never put it in frontend variables. |
@@ -124,6 +125,28 @@ npm start
 
 Do not expose port 5432 publicly. A direct LAN HTTP session is not encrypted; use a trusted private network for local development and the Cloudflare HTTPS hostname for remote use.
 
+## How entries sync between devices
+
+There is no separate sync button to learn: sync is a consequence of signing in to the same server from each device.
+
+1. Run the backend + PostgreSQL somewhere every device can reach (see Deployment). The API serves the built frontend itself in production, so each device just opens that one URL.
+2. On the first device, open Settings → Self-hosted sync & account → Create an account. Registration locks after that first account, so this is your only account. Any records already on that device are merged up to the server on first sync.
+3. On every other device, open the same URL, go to Settings, and sign in with the same email and password. The server workspace downloads; records that only existed on that device merge up additively.
+4. From then on: edits save to IndexedDB immediately (works offline), queue as pending operations, and push to PostgreSQL when online and signed in. Other devices pick changes up on load/reload and when they reconnect. If the same record was changed on two devices, the server copy wins and the app says so.
+5. The top bar shows the state honestly: `Local changes saved` (not signed in), `Pending changes`, or `Synced · N records verified`.
+
+Requirements that bite if missed: the session cookie needs the page and API on the same origin (the production server does this) or `FRONTEND_ORIGIN` set exactly for a split deployment; and if browsers reach the API over plain HTTP, leave `COOKIE_SECURE` unset or the cookie is dropped and sync fails with 401 after a seemingly successful login.
+
+## Deployment
+
+Pick based on where the server should live; the app is one Node process plus PostgreSQL in all cases.
+
+- **Your laptop + Cloudflare Tunnel (current design):** build the frontend, run the API with `NODE_ENV=production` and `TRUST_PROXY=true`, expose `127.0.0.1:3001` through a named tunnel + Cloudflare Access as described under Network access. Free, private, but sync/push pause while the laptop sleeps.
+- **A small VPS (always on):** install Node 22 + Docker, clone the repo, `docker compose up -d postgres` in `backend/`, set `backend/.env` (strong `SESSION_SECRET`, `DATABASE_URL`, `FRONTEND_ORIGIN=https://your-domain`, `TRUST_PROXY=true` behind Caddy/Nginx with a Let's Encrypt certificate, or `COOKIE_SECURE=true` if Node terminates HTTPS itself), run `npm run migrate`, build the frontend, and run `npm start` under systemd/pm2. Point your domain at it. This is the option that makes phone sync and push reliable.
+- **Managed PaaS (Railway/Render/Fly + managed Postgres):** same env vars; the platform's HTTPS + proxy means `TRUST_PROXY=true`. Watch free-tier sleep and database expiry — a sleeping API means delayed sync, and an expired free database means data loss, so keep the JSON/Postgres backups either way.
+
+Do not deploy the frontend alone to a static host (Vercel/Netlify) and expect sync: without the API and PostgreSQL it is local-only per browser, exactly like opening it offline.
+
 ## Back up and restore
 
 Create a PostgreSQL custom-format backup without streaming binary data through PowerShell:
@@ -168,7 +191,7 @@ From `backend/`:
 npm run lint
 ```
 
-Frontend checks: `npm run lint`, `npm test`, and `npm run build` pass. Nine frontend unit tests cover finance calculations, Monday-first grid alignment, local date keys, recurrence, and unified calendar source projections. Backend checks: `npm run lint` and `npm test` pass; nine unit tests cover browser subscription payload validation, per-device retries, expired endpoints, and wallet allowlisting. Live PostgreSQL integration checks passed for health, registration/session auth, VAPID config, preferences, browser-shaped subscription persistence, duplicate upsert, two device subscriptions, HTTPS validation, unsubscribe, safe wallet sync, CVV rejection, scheduled notification persistence, and a transient delivery retry followed by success using an injected transport. Actual browser push delivery, multi-device sync, offline reconnection, and conflict behavior remain untested.
+Frontend checks: `npm run lint`, `npm test`, and `npm run build` pass. Nine frontend unit tests cover finance calculations, Monday-first grid alignment, local date keys, recurrence, and unified calendar source projections. Backend checks: `npm run lint` and `npm test` pass; nine unit tests cover browser subscription payload validation, per-device retries, expired endpoints, and wallet allowlisting. Live PostgreSQL integration checks passed for health, registration/session auth, VAPID config, preferences, browser-shaped subscription persistence, duplicate upsert, two device subscriptions, HTTPS validation, unsubscribe, safe wallet sync, CVV rejection, scheduled notification persistence, and a transient delivery retry followed by success using an injected transport. Multi-device sync was verified 2026-12-27 with two browser profiles against PostgreSQL (local-first merge on sign-in, then both directions). Actual browser push delivery, offline reconnection, and conflict behavior remain untested.
 
 ## Current machine status and remaining limits
 
