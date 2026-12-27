@@ -4,7 +4,7 @@ import {
   readData, writeData,
 } from '../lib/db.js'
 import { emptyWorkspace, formatDate, initialData, makeId } from '../lib/workspace.js'
-import { deleteRecordFromGoogle, recordGcalResult, syncRecordToGoogle } from '../lib/googleCalendar.js'
+import { deleteRecordFromGoogle, recordGcalResult, syncRecordToGoogle, trySilentReconnect } from '../lib/googleCalendar.js'
 
 const apiBase = import.meta.env.VITE_API_URL || ''
 const SYNC_BATCH = 500
@@ -121,6 +121,9 @@ export function useWorkspace() {
       syncingRef.current = false
     }
   }, [user])
+
+  // Google Calendar: silently refresh an expired token when possible.
+  useEffect(() => { trySilentReconnect() }, [])
 
   // Initial local load.
   useEffect(() => {

@@ -4,8 +4,8 @@
 // with a popup reminder, so Google pushes the deadline alert even when
 // GudzzOS's own Web Push cannot (laptop asleep / frontend-only hosting).
 // Auth uses Google Identity Services token flow with the calendar.events
-// scope; the access token lives in sessionStorage only (~1h), never in
-// IndexedDB or on any server. The OAuth Client ID is a public identifier
+// scope; the access token lives in localStorage (~1h expiry, silently
+// refreshed on load when Google allows), never on any server. The OAuth Client ID is a public identifier
 // the user creates in Google Cloud Console and pastes in Settings.
 
 export const GCAL_KINDS = ['tasks', 'events', 'reminders']
@@ -29,7 +29,7 @@ export function setGcalConfig(patch) {
 
 function cachedToken() {
   try {
-    const token = JSON.parse(sessionStorage.getItem(TOKEN_KEY) || 'null')
+    const token = JSON.parse(localStorage.getItem(TOKEN_KEY) || 'null')
     if (token?.accessToken && token.expiresAt > Date.now() + 30_000) return token.accessToken
   } catch { /* fall through */ }
   return null
@@ -74,7 +74,7 @@ export async function requestGcalToken({ interactive = false } = {}) {
       scope: SCOPE,
       callback: response => {
         if (response.error) return reject(new Error(response.error))
-        sessionStorage.setItem(TOKEN_KEY, JSON.stringify({
+        localStorage.setItem(TOKEN_KEY, JSON.stringify({
           accessToken: response.access_token,
           expiresAt: Date.now() + (Number(response.expires_in || 3600) * 1000),
         }))
@@ -88,7 +88,7 @@ export async function requestGcalToken({ interactive = false } = {}) {
 
 export function disconnectGcal() {
   const token = cachedToken()
-  sessionStorage.removeItem(TOKEN_KEY)
+  localStorage.removeItem(TOKEN_KEY)
   setGcalConfig({ enabled: false })
   if (token && window.google?.accounts?.oauth2) window.google.accounts.oauth2.revoke(token, () => {})
 }
@@ -136,7 +136,7 @@ async function calendarFetch(path, { method = 'GET', body } = {}) {
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: body ? JSON.stringify(body) : undefined,
   })
-  if (response.status === 401) sessionStorage.removeItem(TOKEN_KEY)
+  if (response.status === 401) localStorage.removeItem(TOKEN_KEY)
   if (!response.ok && response.status !== 404 && response.status !== 410) {
     let detail = ''
     try { detail = (await response.clone().json())?.error?.message || '' } catch { /* non-JSON */ }
@@ -182,26 +182,23 @@ export async function deleteRecordFromGoogle(record) {
   await calendarFetch(`/calendars/${calendar}/events/${existingId}`, { method: 'DELETE' })
 }
 
-/** Fetch one mirrored event back from Google (diagnostics / verify). */
-export async function fetchGoogleEvent(eventId) {
-  const config = getGcalConfig()
-  const calendar = encodeURIComponent(config.calendarId || 'primary')
-  const response = await calendarFetch(`/calendars/${calendar}/events/${eventId}`)
-  if (!response.ok) return null
-  return response.json()
-}
 
-/** List today's primary-calendar events via API (diagnostics). */
-export async function listTodayGoogleEvents() {
-  const config = getGcalConfig()
-  const calendar = encodeURIComponent(config.calendarId || 'primary')
-  const start = new Date(); start.setHours(0, 0, 0, 0)
-  const end = new Date(start); end.setDate(end.getDate() + 2)
-  const params = new URLSearchParams({
-    timeMin: start.toISOString(), timeMax: end.toISOString(),
-    singleEvents: 'true', orderBy: 'startTime', maxResults: '50',
-  })
-  const response = await calendarFetch(`/calendars/${calendar}/events?${params}`)
-  const data = await response.json()
-  return (data.items || []).map(item => `${item.summary} @ ${item.start?.dateTime || item.start?.date}`)
+
+let silentAttempted = false
+/**
+ * Best-effort silent reconnect on app load: if sync is enabled but the
+ * token expired, ask Google for a fresh one without a consent popup.
+ * Succeeds when the browser still has a Google session and consent was
+ * already granted; otherwise the user reconnects from Settings.
+ */
+export async function trySilentReconnect() {
+  if (silentAttempted || !getGcalConfig().enabled || cachedToken()) return gcalConnected()
+  silentAttempted = true
+  try {
+    await requestGcalToken()
+    recordGcalResult(true, 'Reconnected to Google Calendar automatically')
+    return true
+  } catch {
+    return false
+  }
 }
