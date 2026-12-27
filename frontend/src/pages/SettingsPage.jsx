@@ -3,6 +3,7 @@ import { Activity, Clock3, Download, Sun, Wallet } from 'lucide-react'
 import NotificationsSettings from '../components/NotificationsSettings.jsx'
 import GoogleCalendarSettings from '../components/GoogleCalendarSettings.jsx'
 import { CURRENCIES, getCurrency, setCurrency } from '../lib/currency.js'
+import CustomSelect from '../components/ui/CustomSelect.jsx'
 import { normalizeData, RECORD_KINDS, todayKey } from '../lib/workspace.js'
 import { writeData } from '../lib/db.js'
 
@@ -78,13 +79,12 @@ export default function SettingsPage({
         </div>
         <label className="setting-line">
           <div><b>Display currency</b><span>Amounts stay the same; only the label changes.</span></div>
-          <select
-            aria-label="Display currency"
+          <CustomSelect
+            ariaLabel="Display currency"
             value={currency}
-            onChange={e => { setCurrency(e.target.value); onCurrencyChange(getCurrency()) }}
-          >
-            {CURRENCIES.map(code => <option key={code} value={code}>{code}</option>)}
-          </select>
+            options={CURRENCIES.map(code => ({ value: code, label: code }))}
+            onChange={value => { setCurrency(value); onCurrencyChange(getCurrency()) }}
+          />
         </label>
       </section>
 

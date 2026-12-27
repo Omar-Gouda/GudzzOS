@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronDown, Clock3, X } from 'lucide-react'
+import CustomSelect from './CustomSelect.jsx'
 
 /** Accessible 24-hour value picker; its floating panel is portaled beyond modal overflow. */
 export default function TimePicker({ value = '', onChange, label = 'Choose time', format24 = false, disabled = false, clearable = true }) {
@@ -49,10 +50,10 @@ export default function TimePicker({ value = '', onChange, label = 'Choose time'
     <button ref={trigger} type="button" className={`picker-trigger ${open ? 'open' : ''}`} aria-label={label} aria-haspopup="dialog" aria-expanded={open} disabled={disabled} onClick={() => open ? setOpen(false) : openPicker()}><Clock3 size={15}/><span>{text}</span><ChevronDown size={13}/></button>
     {clearable && value && <button type="button" className="picker-clear" aria-label="Clear time" onClick={() => onChange('')}><X size={12}/></button>}
     {open && position && createPortal(<div ref={popover} className="time-popover glass-panel" style={position} role="dialog" aria-label="Time picker">
-      <label><span>Hour</span><select aria-label="Hour" value={displayHour} onChange={event => choose(event.target.value, minuteValue)}>{hours.map(hour => <option key={hour} value={hour}>{String(hour).padStart(2, '0')}</option>)}</select></label>
+      <label><span>Hour</span><CustomSelect ariaLabel="Hour" value={displayHour} options={hours.map(hour => ({ value: hour, label: String(hour).padStart(2, '0') }))} onChange={value => choose(value, minuteValue)} /></label>
       <span className="time-colon">:</span>
-      <label><span>Minute</span><select aria-label="Minute" value={minuteValue} onChange={event => choose(displayHour, event.target.value)}>{Array.from({ length: 60 }, (_, minute) => <option key={minute} value={minute}>{String(minute).padStart(2, '0')}</option>)}</select></label>
-      {!format24 && <label><span>Period</span><select aria-label="AM or PM" value={period} onChange={event => choose(displayHour, minuteValue, event.target.value)}><option>AM</option><option>PM</option></select></label>}
+      <label><span>Minute</span><CustomSelect ariaLabel="Minute" value={minuteValue} options={Array.from({ length: 60 }, (_, minute) => ({ value: minute, label: String(minute).padStart(2, '0') }))} onChange={value => choose(displayHour, value)} /></label>
+      {!format24 && <label><span>Period</span><CustomSelect ariaLabel="AM or PM" value={period} options={[{value:'AM',label:'AM'},{value:'PM',label:'PM'}]} onChange={value => choose(displayHour, minuteValue, value)} /></label>}
       <button type="button" className="secondary-btn time-done" onClick={() => { setOpen(false); trigger.current?.focus() }}>Done</button>
     </div>, document.body)}
   </div>
