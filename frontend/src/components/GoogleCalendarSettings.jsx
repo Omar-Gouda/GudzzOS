@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { CalendarSync } from 'lucide-react'
 import {
-  GCAL_KINDS, disconnectGcal, gcalConnected, getGcalConfig,
-  requestGcalToken, setGcalConfig, syncRecordToGoogle,
+  GCAL_KINDS, disconnectGcal, gcalConnected, getGcalConfig, lastGcalResult,
+  recordGcalResult, requestGcalToken, setGcalConfig, syncRecordToGoogle,
 } from '../lib/googleCalendar.js'
 
 /**
@@ -35,6 +35,24 @@ export default function GoogleCalendarSettings({ data, setToast, onGoogleEventId
       setGcalConfig({ enabled: false })
       setConfig(getGcalConfig())
       setStatus(`Could not connect: ${error.message}. Check the Client ID and that this site's origin is authorized in Google Cloud Console.`)
+    } finally { setBusy(false) }
+  }
+
+  const sendTest = async () => {
+    setBusy(true); setStatus('Creating a test event in Google Calendar…')
+    try {
+      const when = new Date(Date.now() + 5 * 60_000)
+      const key = `${when.getFullYear()}-${String(when.getMonth() + 1).padStart(2, '0')}-${String(when.getDate()).padStart(2, '0')}`
+      const time = `${String(when.getHours()).padStart(2, '0')}:${String(when.getMinutes()).padStart(2, '0')}`
+      const id = await syncRecordToGoogle({
+        id: `gudzzos-test-${Date.now()}`, kind: 'reminders', title: 'GudzzOS test reminder',
+        date: key, details: { time, notificationAt: when.getTime() },
+      })
+      recordGcalResult(true, 'Test event created in Google Calendar')
+      setStatus(`Test event created (id ${id}). Check Google Calendar in 5 minutes for “GudzzOS test reminder” and its popup.`)
+    } catch (error) {
+      recordGcalResult(false, error.message)
+      setStatus(`Test failed: ${error.message}`)
     } finally { setBusy(false) }
   }
 
@@ -92,6 +110,7 @@ export default function GoogleCalendarSettings({ data, setToast, onGoogleEventId
           ? <button className="primary-btn" disabled={busy || !clientId.trim()} onClick={connect}>Connect Google Calendar</button>
           : <>
               <button className="primary-btn" disabled={busy} onClick={syncAll}>Sync existing items now</button>
+              <button className="secondary-btn" disabled={busy} onClick={sendTest}>Send test event</button>
               <button className="secondary-btn" disabled={busy} onClick={disconnect}>Disconnect</button>
             </>}
       </div>
@@ -99,6 +118,12 @@ export default function GoogleCalendarSettings({ data, setToast, onGoogleEventId
         <p className="settings-note">Sync is on, but the Google session expired (tokens last about an hour). Reconnect to resume mirroring; items saved meanwhile sync on the next edit or via “Sync existing items”.</p>
       )}
       {status && <p className="settings-note" role="status">{status}</p>}
+      {lastGcalResult() && (
+        <p className="settings-note">
+          Last mirror: {lastGcalResult().ok ? '✓' : '✗'} {lastGcalResult().message}
+          {' · '}{new Date(lastGcalResult().at).toLocaleTimeString()}
+        </p>
+      )}
     </section>
   )
 }

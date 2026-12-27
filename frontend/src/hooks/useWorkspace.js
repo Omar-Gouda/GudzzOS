@@ -4,7 +4,7 @@ import {
   readData, writeData,
 } from '../lib/db.js'
 import { emptyWorkspace, formatDate, initialData, makeId } from '../lib/workspace.js'
-import { deleteRecordFromGoogle, syncRecordToGoogle } from '../lib/googleCalendar.js'
+import { deleteRecordFromGoogle, recordGcalResult, syncRecordToGoogle } from '../lib/googleCalendar.js'
 
 const apiBase = import.meta.env.VITE_API_URL || ''
 const SYNC_BATCH = 500
@@ -215,6 +215,7 @@ export function useWorkspace() {
   const mirrorToGoogle = record => {
     syncRecordToGoogle(record)
       .then(googleEventId => {
+        if (googleEventId !== undefined) recordGcalResult(true, `Mirrored “${record.title}” to Google Calendar`)
         if (googleEventId === undefined || googleEventId === record.details?.googleEventId) return
         setData(prev => ({
           ...prev,
@@ -223,7 +224,11 @@ export function useWorkspace() {
             : row),
         }))
       })
-      .catch(() => { /* Google unreachable/token expired: local save already succeeded; Settings shows reconnect */ })
+      .catch(error => {
+        // Local save already succeeded; surface the mirror failure instead of hiding it.
+        recordGcalResult(false, error.message)
+        setToast(`Saved locally, but Google Calendar sync failed: ${error.message}`)
+      })
   }
   const saveItem = (kind, item, id) => {
     const existing = id ? data[kind].find(row => row.id === id) : null

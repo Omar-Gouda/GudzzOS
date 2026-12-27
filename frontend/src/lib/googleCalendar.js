@@ -35,6 +35,14 @@ function cachedToken() {
   return null
 }
 
+const RESULT_KEY = 'gudzzos-gcal-last-result'
+export function recordGcalResult(ok, message) {
+  try { localStorage.setItem(RESULT_KEY, JSON.stringify({ ok, message, at: Date.now() })) } catch { /* ignore */ }
+}
+export function lastGcalResult() {
+  try { return JSON.parse(localStorage.getItem(RESULT_KEY) || 'null') } catch { return null }
+}
+
 export function gcalConnected() {
   return Boolean(getGcalConfig().enabled && cachedToken())
 }
@@ -130,7 +138,9 @@ async function calendarFetch(path, { method = 'GET', body } = {}) {
   })
   if (response.status === 401) sessionStorage.removeItem(TOKEN_KEY)
   if (!response.ok && response.status !== 404 && response.status !== 410) {
-    throw new Error(`Google Calendar ${method} failed (${response.status})`)
+    let detail = ''
+    try { detail = (await response.clone().json())?.error?.message || '' } catch { /* non-JSON */ }
+    throw new Error(`Google Calendar ${method} failed (${response.status})${detail ? `: ${detail}` : ''}`)
   }
   return response
 }
@@ -145,6 +155,10 @@ export async function syncRecordToGoogle(record) {
   if (!config.enabled || !GCAL_KINDS.includes(record.kind)) return undefined
   const calendar = encodeURIComponent(config.calendarId || 'primary')
   const existingId = record.details?.googleEventId
+  if (!record.date && Number(record.details?.notificationAt)) {
+    const d = new Date(Number(record.details.notificationAt))
+    record = { ...record, date: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+  }
   if (!record.date) {
     if (existingId) await calendarFetch(`/calendars/${calendar}/events/${existingId}`, { method: 'DELETE' })
     return null
