@@ -1,4 +1,43 @@
-# Deploy GudzzOS on your laptop + Cloudflare Tunnel
+# Deploy GudzzOS on your laptop (free, no domain needed)
+
+## Recommended free route: Tailscale Serve
+
+A domain is **not** free, and Cloudflare's named tunnel needs one you
+own. You do not need to pay for anything: Tailscale's free Personal
+plan (up to 6 users, unlimited personal devices, non-commercial) gives
+your laptop a stable HTTPS address like
+`https://your-laptop.your-tailnet.ts.net`. With **Serve** that address
+is reachable only from devices signed in to your own tailnet — more
+private than a public tunnel, and HTTPS means sync cookies and Web
+Push work properly.
+
+1. Install Tailscale on the laptop and your phone, sign in with the
+   same account on both: https://tailscale.com/download
+2. In the Tailscale admin console, enable MagicDNS and HTTPS
+   certificates for your tailnet (DNS page). The `tailscale serve`
+   command also walks you through this if needed.
+3. Find your address: `tailscale status` shows the laptop's
+   `*.ts.net` name. Use that hostname below wherever this guide says
+   `gudzzos.example.com` — including
+   `deploy\setup.ps1 -Domain your-laptop.your-tailnet.ts.net`
+   (it only sets `FRONTEND_ORIGIN`/`VAPID_SUBJECT`; no DNS is touched).
+4. Start everything with:
+   `powershell -ExecutionPolicy RemoteSigned -File deploy\start.ps1 -Tailscale`
+5. On your phone (Tailscale app connected), open the `https://*.ts.net`
+   address, create your GudzzOS account in Settings, done. Every other
+   device just needs Tailscale + the same GudzzOS sign-in.
+
+Trade-off vs Cloudflare: devices must run the Tailscale app. If you
+later want a public URL anyone can open (still behind Access + your
+password), buy a domain (~$10/year) and follow the Cloudflare route
+below — the app setup is identical.
+
+> Do not use `tailscale funnel` for GudzzOS unless you deliberately
+> want it on the public internet; `serve` is the private one.
+
+---
+
+# Alternative: Cloudflare Tunnel (needs your own domain)
 
 Result: `https://gudzzos.your-domain.com` works from your phone and any
 browser, protected by Cloudflare Access (your login + MFA) and GudzzOS's

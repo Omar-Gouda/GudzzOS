@@ -10,7 +10,10 @@
 #>
 param(
     [string]$TunnelName = 'gudzzos',
-    [switch]$SkipTunnel
+    [switch]$SkipTunnel,
+    # Free route, no domain needed: expose via Tailscale Serve instead of
+    # Cloudflare Tunnel. Private to your own devices (not the public web).
+    [switch]$Tailscale
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
@@ -46,7 +49,15 @@ if (-not $healthy) {
 }
 Write-Output 'API healthy: http://127.0.0.1:3001 (local)'
 
-if (-not $SkipTunnel) {
+if ($Tailscale) {
+    if (-not (Get-Command tailscale -ErrorAction SilentlyContinue)) {
+        throw 'tailscale not found. Install from https://tailscale.com/download and sign in on this laptop and your phone.'
+    }
+    & tailscale serve --bg 3001
+    if ($LASTEXITCODE -ne 0) { throw 'tailscale serve failed. Run: tailscale status (are you signed in? is HTTPS enabled for the tailnet?)' }
+    & tailscale serve status
+    Write-Output 'Open the https://<laptop>.<tailnet>.ts.net address above on any device signed in to your tailnet.'
+} elseif (-not $SkipTunnel) {
     if (-not (Get-Command cloudflared -ErrorAction SilentlyContinue)) {
         throw 'cloudflared not found. Install: winget install Cloudflare.cloudflared (see deploy\README.md).'
     }
