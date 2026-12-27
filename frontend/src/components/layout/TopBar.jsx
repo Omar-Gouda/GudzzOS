@@ -13,7 +13,7 @@ export default function TopBar({ page, sync, online, dark, onToggleDark, onSearc
           className="icon-btn search-action" aria-label="Search workspace"
           title="Search workspace · Ctrl+K" onClick={onSearch}
         >
-          <Search size={16} />
+          <Search size={16} /><span className="search-hint">Search</span><kbd>Ctrl K</kbd>
         </button>
         <button className="icon-btn" title="Theme" aria-label="Toggle theme" onClick={onToggleDark}>
           {dark ? <Sun size={17} /> : <Moon size={17} />}

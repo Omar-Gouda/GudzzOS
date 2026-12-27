@@ -29,6 +29,10 @@ export default function Collection({
   const list = useMemo(() => data[kind] || [], [data, kind])
   const today = todayKey()
   const [tag, setTag] = useState('')
+  const [sort, setSort] = useState(() => localStorage.getItem(`gudzzos-sort-${page}`) || 'smart')
+  const [density, setDensity] = useState(() => localStorage.getItem('gudzzos-density') || 'comfortable')
+  const [bulkMode, setBulkMode] = useState(false)
+  const [selected, setSelected] = useState(() => new Set())
   const tags = useMemo(
     () => [...new Set(list.filter(isActive).flatMap(recordTags))].sort(),
     [list],
@@ -44,7 +48,7 @@ export default function Collection({
     if (['Goals', 'Projects', 'Learning'].includes(page) && filter === 'Completed') return recordStatus(item, kind) === 'Completed'
     return true
   }
-  const filtered = list
+  const filteredBase = list
     .filter(item => {
       const subtasks = (item.details?.subtasks || []).map(entry => entry.title).join(' ')
       return `${item.title} ${item.description || ''} ${item.category || ''} ${recordTags(item).join(' ')} ${subtasks}`
@@ -67,6 +71,21 @@ export default function Collection({
       return String(a.date || '9999').localeCompare(String(b.date || '9999'))
         || String(a.details?.time || '').localeCompare(String(b.details?.time || ''))
     })
+  const filtered = [...filteredBase].sort((a, b) => {
+    if (sort === 'title') return a.title.localeCompare(b.title)
+    if (sort === 'date') return String(a.date || '9999').localeCompare(String(b.date || '9999'))
+    if (sort === 'newest') return (b.createdAt || 0) - (a.createdAt || 0)
+    if (sort === 'oldest') return (a.createdAt || 0) - (b.createdAt || 0)
+    return 0
+  })
+  const toggleSelected = id => setSelected(prev => {
+    const next = new Set(prev)
+    if (next.has(id)) next.delete(id)
+    else next.add(id)
+    return next
+  })
+  const bulkArchive = () => { selected.forEach(id => archive(kind, id)); setSelected(new Set()); setBulkMode(false) }
+  const bulkTrash = () => { selected.forEach(id => remove(kind, id)); setSelected(new Set()); setBulkMode(false) }
   const filters = page === 'Tasks'
     ? ['Today', 'Top 3', 'Overdue', 'Open', 'All', 'Completed', 'Archived', 'Trash']
     : page === 'Habits'
@@ -141,6 +160,21 @@ export default function Collection({
         <span className="result-count">{countLabel(filtered.length, page)}</span>
       </div>
 
+      <div className="collection-controls">
+        <label>Sort <select aria-label="Sort records" value={sort} onChange={event => { setSort(event.target.value); localStorage.setItem(`gudzzos-sort-${page}`, event.target.value) }}>
+          <option value="smart">Smart</option><option value="date">Date</option><option value="title">Title</option><option value="newest">Newest</option><option value="oldest">Oldest</option>
+        </select></label>
+        <span className="density-toggle" aria-label="List density">
+          {['compact', 'comfortable'].map(value => <button key={value} className={density === value ? 'selected' : ''} aria-pressed={density === value} onClick={() => { setDensity(value); localStorage.setItem('gudzzos-density', value) }}>{value}</button>)}
+        </span>
+        <button className={`bulk-toggle ${bulkMode ? 'selected' : ''}`} aria-pressed={bulkMode} onClick={() => { setBulkMode(!bulkMode); setSelected(new Set()) }}>Select</button>
+      </div>
+      {bulkMode && <div className="bulk-bar"><b>{selected.size} selected</b>
+        <button className="secondary-btn" disabled={!selected.size} onClick={bulkArchive}>Archive selected</button>
+        <button className="secondary-btn" disabled={!selected.size} onClick={bulkTrash}>Move selected to trash</button>
+        <button className="secondary-btn" onClick={() => { setBulkMode(false); setSelected(new Set()) }}>Cancel</button>
+      </div>}
+
       {tags.length > 0 && (
         <div className="tag-filter" aria-label="Filter by tag">
           <button className={!tag ? 'selected' : ''} onClick={() => setTag('')}>All tags</button>
@@ -153,13 +187,14 @@ export default function Collection({
       )}
 
       {filtered.length ? (
-        <div className={page === 'Notes' ? 'notes-collection' : 'collection-list'}>
+        <div className={page === 'Notes' ? 'notes-collection' : `collection-list ${density}`}>
           {filtered.map(item => {
             const archived = isArchived(item) && !isTrashed(item)
             const trashed = isTrashed(item)
             const top3 = page === 'Tasks' && item.details?.top3Date === today
             return (
               <motion.article layout key={item.id} className={`record-card ${item.done ? 'is-done' : ''}`}>
+                {bulkMode && <input className="record-select" type="checkbox" aria-label={`Select ${item.title}`} checked={selected.has(item.id)} onChange={() => toggleSelected(item.id)}/>}
                 <div className="record-leading">
                   {page === 'Tasks' ? (
                     <button
