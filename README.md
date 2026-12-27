@@ -228,3 +228,5 @@ Collection and Finance pages show only a few primary tabs, with the rest under a
 Live scanning crops to the card frame, upscales, and cycles normal/inverted/threshold OCR passes with different page-segmentation modes, merging expiry/holder across attempts; Capture now forces a deeper multi-pass read and a torch toggle appears when the camera supports it.
 
 The scanner overlay is compact (status pill plus one small control row) so the card stays visible; Chrome's native on-device TextDetector is tried first when available, with OCR passes including a rotated pass as fallback.
+
+Scanner passes start with the embossed number band (digits-only, single-line OCR) before full-card passes, photo scan uses the same multi-pass sequence, and implausible expiry years or garbage holder names are rejected instead of filling the form.

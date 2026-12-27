@@ -22,3 +22,9 @@ test('camera scan parser finds the number inside noisy OCR digits', () => {
   const parsed = parseScannedCard('1234 4242 4242 4242 4242 08 29', new Date('2026-12-27T12:00:00'))
   assert.equal(parsed.number, '4242424242424242')
 })
+
+test('camera scan parser rejects implausible expiry and holder garbage', () => {
+  const parsed = parseScannedCard('IRENE RR\n09/51', new Date('2026-12-27T12:00:00'))
+  assert.equal(parsed.holderName, '')
+  assert.equal(parsed.expiryMonth, '')
+})
