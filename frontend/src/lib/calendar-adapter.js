@@ -1,6 +1,8 @@
 import { localDateKey, recursOn } from './calendar.js'
 
-const CALENDAR_SOURCES = ['events', 'tasks', 'reminders', 'projects', 'goals', 'courses', 'income', 'debts', 'expenses']
+// Finance records (income, debts, expenses) are intentionally excluded:
+// they have their own tracker and must not appear on the calendar.
+const CALENDAR_SOURCES = ['events', 'tasks', 'reminders', 'projects', 'goals', 'courses']
 const localStamp = (date, time = '') => `${date}T${time || '00:00'}:00`
 
 /**

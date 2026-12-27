@@ -41,6 +41,18 @@ test('calendar adapter unifies events, tasks, reminders, and projects without ch
   assert.equal(data.tasks[0].date, '2026-12-28')
 })
 
+test('calendar adapter excludes finance records, which have their own tracker', () => {
+  const days = [new Date(2026, 11, 28)]
+  const data = {
+    tasks: [{ id: 'task-1', title: 'Ship', date: '2026-12-28' }],
+    income: [{ id: 'income-1', title: 'Salary', date: '2026-12-28', amount: 1000 }],
+    debts: [{ id: 'debt-1', title: 'Card payment', date: '2026-12-28', amount: 200 }],
+    expenses: [{ id: 'expense-1', title: 'Groceries', date: '2026-12-28', amount: 50 }],
+  }
+  const rows = adaptCalendarRecords(data, days)
+  assert.deepEqual(rows.map(row => row.sourceType), ['tasks'])
+})
+
 test('calendar adapter removes deleted source rows on the next projection and uses local wall time', () => {
   const day = new Date(2026, 11, 28)
   const record = { id: 'task-local', title: 'Deadline', date: '2026-12-28', time: '09:30' }
