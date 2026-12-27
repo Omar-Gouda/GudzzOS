@@ -1,0 +1,243 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  clearQueuedOperations, getQueuedOperations, queueDiff, queueLocalImport,
+  readData, writeData,
+} from '../lib/db.js'
+import { emptyWorkspace, formatDate, initialData, makeId } from '../lib/workspace.js'
+
+const apiBase = import.meta.env.VITE_API_URL || ''
+const SYNC_BATCH = 500
+
+async function postOperations(operations) {
+  // Records created before this fix (and any restored from backup) may not
+  // carry their own `kind`; the server schema requires it on the record.
+  operations = operations.map(op =>
+    op.record ? { ...op, record: { ...op.record, kind: op.kind } } : op)
+  const response = await fetch(`${apiBase}/api/sync`, {
+    method: 'POST', credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ operations }),
+  })
+  if (!response.ok) throw new Error(`Sync request failed (${response.status})`)
+  return response.json()
+}
+
+async function downloadRemote() {
+  const response = await fetch(`${apiBase}/api/sync`, { credentials: 'include' })
+  if (!response.ok) throw new Error(`Sync download failed (${response.status})`)
+  return response.json()
+}
+
+/**
+ * Owns the workspace: local IndexedDB state, the pending-operation queue,
+ * server sync (server wins conflicts), auth, and record CRUD.
+ * App.jsx only composes pages from what this returns.
+ */
+export function useWorkspace() {
+  const [data, setData] = useState(initialData)
+  const [ready, setReady] = useState(false)
+  const [sync, setSync] = useState('Local changes saved')
+  const [online, setOnline] = useState(navigator.onLine)
+  const [user, setUser] = useState(null)
+  const [authReady, setAuthReady] = useState(false)
+  const [pendingCount, setPendingCount] = useState(0)
+  const [toast, setToast] = useState('')
+  const lastDataRef = useRef(null)
+  const latestDataRef = useRef(initialData)
+  const persistChainRef = useRef(Promise.resolve())
+  const syncingRef = useRef(false)
+
+  const syncWithServer = useCallback(async () => {
+    if (syncingRef.current || !navigator.onLine || !user) return
+    syncingRef.current = true
+    setSync('Synchronizing…')
+    try {
+      // 1. Push queued operations; remember records the server overruled.
+      const queued = await getQueuedOperations()
+      const serverWins = new Set()
+      for (let offset = 0; offset < queued.length; offset += SYNC_BATCH) {
+        const result = await postOperations(queued.slice(offset, offset + SYNC_BATCH))
+        result.conflicts.forEach(conflict => serverWins.add(conflict.id))
+        await clearQueuedOperations([
+          ...result.applied, ...result.duplicates,
+          ...result.conflicts.map(conflict => conflict.operationId),
+        ])
+      }
+      // 2. Upload local records the server has never seen (first sign-in merge).
+      let remote = await downloadRemote()
+      const remoteVersions = new Map(remote.records.map(row => [row.id, row]))
+      const toUpload = []
+      for (const [kind, rows] of Object.entries(latestDataRef.current || initialData)) {
+        for (const record of rows || []) {
+          if (serverWins.has(record.id)) continue
+          const serverRecord = remoteVersions.get(record.id)
+          if (!serverRecord) {
+            toUpload.push({ operationId: makeId(), action: 'upsert', kind, id: record.id, baseUpdatedAt: null, record })
+          } else if (Number(record.updatedAt || 0) > Number(serverRecord.updatedAt || 0)) {
+            toUpload.push({ operationId: makeId(), action: 'upsert', kind, id: record.id, baseUpdatedAt: serverRecord.updatedAt, record })
+          }
+        }
+      }
+      if (toUpload.length) {
+        for (let offset = 0; offset < toUpload.length; offset += SYNC_BATCH) {
+          const uploadResult = await postOperations(toUpload.slice(offset, offset + SYNC_BATCH))
+          if (uploadResult.conflicts.length) {
+            setToast(`${uploadResult.conflicts.length} record conflict(s); server copy kept`)
+          }
+        }
+        remote = await downloadRemote()
+      }
+      // 3. Server state becomes local state, with still-queued edits on top.
+      const remoteData = emptyWorkspace()
+      for (const row of remote.records) {
+        if (row.deletedAt) continue
+        const { kind, ...record } = row
+        if (remoteData[kind]) remoteData[kind].push({ ...record, time: record.details?.time || '' })
+      }
+      const left = await getQueuedOperations()
+      for (const operation of left) {
+        remoteData[operation.kind] = remoteData[operation.kind].filter(row => row.id !== operation.id)
+        if (operation.action !== 'delete') remoteData[operation.kind].unshift(operation.record)
+      }
+      lastDataRef.current = remoteData
+      latestDataRef.current = remoteData
+      setData(remoteData)
+      await writeData(remoteData)
+      setPendingCount(left.length)
+      const serverIds = new Set(remote.records.filter(row => !row.deletedAt).map(row => row.id))
+      const localIds = new Set(Object.values(remoteData).flat().map(row => row.id))
+      const countsMatch = serverIds.size === localIds.size && [...serverIds].every(id => localIds.has(id))
+      if (left.length) setSync('Pending changes')
+      else if (countsMatch) setSync(`Synced · ${serverIds.size} record${serverIds.size === 1 ? '' : 's'} verified`)
+      else {
+        setSync('Sync verification failed')
+        setToast('Server and local record counts differ; check the workspace before relying on sync')
+      }
+    } catch (error) {
+      setSync(navigator.onLine ? 'Sync failed · local data is safe' : 'Offline · changes saved locally')
+      setToast(error.message === 'Failed to fetch' ? 'Server unavailable; saved locally' : error.message)
+    } finally {
+      syncingRef.current = false
+    }
+  }, [user])
+
+  // Initial local load.
+  useEffect(() => {
+    readData()
+      .then(value => { lastDataRef.current = value; setData(value) })
+      .catch(() => setToast('Could not open local database'))
+      .finally(() => setReady(true))
+  }, [])
+  useEffect(() => { latestDataRef.current = data }, [data])
+
+  // Connectivity.
+  useEffect(() => {
+    if (!ready) return
+    const onOnline = () => setOnline(true)
+    const onOffline = () => setOnline(false)
+    addEventListener('online', onOnline)
+    addEventListener('offline', onOffline)
+    return () => { removeEventListener('online', onOnline); removeEventListener('offline', onOffline) }
+  }, [ready])
+
+  // Sync when we come online / sign in.
+  useEffect(() => {
+    if (!ready) return
+    getQueuedOperations().then(rows => setPendingCount(rows.length)).catch(() => {})
+    if (!online) { queueMicrotask(() => setSync('Offline · changes saved locally')); return }
+    if (user) queueMicrotask(() => syncWithServer())
+  }, [ready, online, user, syncWithServer])
+
+  // Persist every change locally, queue it for sync, then sync if signed in.
+  useEffect(() => {
+    if (!ready) return
+    persistChainRef.current = persistChainRef.current.catch(() => {}).then(async () => {
+      const previous = lastDataRef.current
+      if (previous && previous !== data) await queueDiff(previous, data)
+      await writeData(data)
+      lastDataRef.current = data
+      const operations = await getQueuedOperations()
+      setPendingCount(operations.length)
+      if (user && online) await syncWithServer()
+      else setSync(online ? 'Local changes saved' : 'Offline · changes saved locally')
+    }).catch(() => setSync('Local save failed'))
+  }, [data, ready, online, user, syncWithServer])
+
+  // Restore an existing server session.
+  useEffect(() => {
+    if (!ready) return
+    fetch(`${apiBase}/api/auth/me`, { credentials: 'include' })
+      .then(response => (response.ok ? response.json() : null))
+      .then(result => { if (result?.user) setUser(result.user) })
+      .catch(() => {})
+      .finally(() => setAuthReady(true))
+  }, [ready])
+
+  useEffect(() => {
+    if (!toast) return
+    const t = setTimeout(() => setToast(''), 2600)
+    return () => clearTimeout(t)
+  }, [toast])
+
+  async function signIn(email, password, create = false) {
+    const response = await fetch(`${apiBase}/api/auth/${create ? 'register' : 'login'}`, {
+      method: 'POST', credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    })
+    const result = await response.json()
+    if (!response.ok) throw new Error(result.error || 'Sign-in failed')
+    setUser(result.user)
+    setToast(create ? 'Account created' : 'Signed in')
+    return result.user
+  }
+
+  async function signOut() {
+    await fetch(`${apiBase}/api/auth/logout`, { method: 'POST', credentials: 'include' })
+    setUser(null)
+    setSync(online ? 'Local changes saved' : 'Offline · changes saved locally')
+  }
+
+  /** "Sync now": queue anything local the server lacks, then run a sync. */
+  async function mergeLocalToServer() {
+    if (!user) return
+    setSync('Preparing local import…')
+    const remote = await downloadRemote().catch(() => { throw new Error('Could not read server workspace') })
+    const serverById = new Map(remote.records.filter(row => !row.deletedAt).map(row => [row.id, row]))
+    await queueLocalImport(data, serverById)
+    await syncWithServer()
+  }
+
+  // Record CRUD -------------------------------------------------------------
+  const saveItem = (kind, item, id) => {
+    setData(prev => ({
+      ...prev,
+      [kind]: id
+        ? prev[kind].map(row => (row.id === id ? { ...row, ...item, kind, updatedAt: Date.now() } : row))
+        : [{ ...item, kind, id: makeId(), createdAt: Date.now(), updatedAt: Date.now() }, ...prev[kind]],
+    }))
+    setToast(id ? 'Changes saved' : 'Added to your space')
+  }
+  const removeItem = (kind, id) => {
+    setData(prev => ({ ...prev, [kind]: prev[kind].filter(row => row.id !== id) }))
+    setToast('Removed')
+  }
+  const rescheduleItem = (item, kind, date) => {
+    setData(prev => ({
+      ...prev,
+      [kind]: prev[kind].map(row => (row.id === item.id ? { ...row, date, updatedAt: Date.now() } : row)),
+    }))
+    setToast(`Moved to ${formatDate(date)}`)
+  }
+  const toggleTask = id =>
+    setData(prev => ({
+      ...prev,
+      tasks: prev.tasks.map(t => (t.id === id ? { ...t, done: !t.done, updatedAt: Date.now() } : t)),
+    }))
+
+  return {
+    data, ready, sync, online, user, authReady, pendingCount, toast, setToast,
+    signIn, signOut, mergeLocalToServer,
+    saveItem, removeItem, rescheduleItem, toggleTask,
+  }
+}

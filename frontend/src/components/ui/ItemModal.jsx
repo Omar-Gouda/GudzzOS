@@ -46,7 +46,17 @@ export default function ItemModal({ kind, item, initialValues = {}, onClose, onS
     delete record.notificationEnabled
     delete record.notificationDate
     delete record.notificationTime
-    onSave({ ...record, title: form.title.trim(), amount: Number(form.amount || 0), progress: Number(form.progress || 0), details })
+    // Wallet-only fields never belong on other records, and amount/progress
+    // are only set (as numbers) for the kinds that use them below. Leaving
+    // amount: '' here made the sync API reject the whole batch with 400.
+    delete record.holderName
+    delete record.lastFour
+    delete record.expiryMonth
+    delete record.expiryYear
+    delete record.billingLabel
+    delete record.amount
+    delete record.progress
+    onSave({ ...record, title: form.title.trim(), ...(hasAmount ? { amount: Number(form.amount || 0) } : {}), ...(hasProgress ? { progress: Number(form.progress || 0) } : {}), details })
   }
 
   return <motion.div className="modal-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>

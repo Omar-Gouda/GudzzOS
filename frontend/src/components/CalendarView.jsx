@@ -38,8 +38,8 @@ export default function CalendarView({ data, add, editItem, removeItem, toggleTa
   return <>
     <section className={`card calendar-view calendar-${mode.toLowerCase()}`}>
       <div className="calendar-toolbar"><div className="calendar-nav"><button className="picker-icon" aria-label="Previous" onClick={() => move(-1)}><ChevronLeft size={17}/></button><button className="picker-icon" aria-label="Next" onClick={() => move(1)}><ChevronRight size={17}/></button><h2>{heading}</h2><button className="secondary-btn" onClick={() => setAnchor(new Date())}>Today</button></div><div className="calendar-modes">{['Month', 'Week', 'Day'].map(value => <button key={value} className={mode === value ? 'selected' : ''} aria-pressed={mode === value} onClick={() => setMode(value)}>{value}</button>)}</div></div>
+      {mode === 'Month' && <div className="calendar-weekdays">{['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(day => <span key={day}>{day}</span>)}</div>}
       <div className={`calendar-board ${mode.toLowerCase()}`}>
-        {mode === 'Month' && <div className="calendar-weekdays">{['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(day => <span key={day}>{day}</span>)}</div>}
         {days.map(date => {
           const key = keyFor(date)
           const items = itemsAt(date)

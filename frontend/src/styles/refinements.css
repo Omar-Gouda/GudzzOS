@@ -14,3 +14,14 @@
 .backup-state{min-height:14px;margin:6px 0 0;color:var(--muted);font-size:9px}.secondary-btn:disabled{opacity:.5;cursor:wait}
 
 .calendar-entry{display:flex;align-items:center;gap:3px;min-width:0;padding:3px 4px;border:1px solid var(--line);border-radius:5px;background:var(--soft);color:var(--text)}.calendar-entry.completed{opacity:.58}.calendar-entry.completed .calendar-entry-main b{text-decoration:line-through}.calendar-entry-main{flex:1;min-width:0;overflow:hidden;padding:0;border:0;background:transparent;color:inherit;text-align:left;font:500 8px var(--font-main)}.calendar-entry-main b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.calendar-task-toggle,.calendar-entry-action{width:18px;height:20px;flex:none;display:grid;place-items:center;padding:0;border:0;border-radius:4px;background:transparent;color:var(--muted)}.calendar-task-toggle:hover,.calendar-entry-action:hover{background:var(--surface);color:var(--text)}.calendar-entry-action.delete:hover{color:#713333}.calendar-entry.events{border-left:2px solid #4d4d4d}.calendar-entry.tasks{border-left:2px solid #888}.calendar-entry.reminders{border-left:2px solid #aaa}.calendar-entry.projects,.calendar-entry.goals,.calendar-entry.courses{border-left:2px solid #c1c1c1}.calendar-month .calendar-entry-action{display:none}.calendar-month .calendar-entry:hover .calendar-entry-action{display:grid}.calendar-all-day-items{display:grid;gap:3px}.calendar-time-grid{position:relative}.calendar-board.week .calendar-day,.calendar-board.day .calendar-day{min-width:0}.calendar-board.week .calendar-time-grid .calendar-entry,.calendar-board.day .calendar-time-grid .calendar-entry{position:absolute;z-index:2;align-items:flex-start;overflow:hidden;padding:4px;font-size:8px}.calendar-board.week .calendar-time-grid .calendar-entry-action,.calendar-board.day .calendar-time-grid .calendar-entry-action{display:grid}.calendar-board.week .calendar-time-grid .calendar-task-toggle,.calendar-board.day .calendar-time-grid .calendar-task-toggle{width:16px}.calendar-board.month .calendar-day-items{overflow:auto;max-height:calc(100% - 30px)}
+
+/* Mobile dashboard: refinements.css loads after App.css, so its two-column
+   .dashboard-grid was overriding App.css's single-column mobile rule and
+   squeezing cards side by side on phones. Stack them here instead. */
+@media(max-width:760px){
+  .dashboard-grid{grid-template-columns:1fr;gap:11px}
+  .focus-card{grid-column:auto}
+  .money-bars>div{min-width:0}
+  .money-bars span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .focus-stats{flex-wrap:wrap}
+}
