@@ -5,6 +5,7 @@ import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, Are
 import { budgetStatus, cashFlowForecast, debtPayoff, expenseDistribution, financeToCsv, monthSummary, parseFinanceCsv, percentChange, savingsProgress, subscriptionSummary, yearSummary } from '../lib/finance.js'
 import CardVault from './CardVault.jsx'
 import { DateRangePicker } from './ui/DatePicker.jsx'
+import OverflowTabs from './ui/OverflowTabs.jsx'
 
 const COLORS = ['#262626','#525252','#777','#a3a3a3','#c4c4c4','#dedede']
 const monthKey = date => `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}`
@@ -70,7 +71,7 @@ export default function FinanceAnalytics({ data, add, remove, editItem, setToast
   const chartProps = { margin: { top: 8, right: 5, bottom: 0, left: -20 } }
   const axes = <><CartesianGrid strokeDasharray="3 4" vertical={false} stroke="#eaeaea"/><XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fill:'#888',fontSize:10 }}/><YAxis axisLine={false} tickLine={false} tick={{ fill:'#999',fontSize:9 }} tickFormatter={v=>v>=1000?`${(v/1000).toFixed(0)}k`:v}/><Tooltip formatter={value=>formatCurrency(value)} contentStyle={{border:'1px solid #e5e5e5',borderRadius:10,fontSize:11}}/></>
   return <>
-    <div className="finance-control-row"><div className="finance-tabs">{['Overview','Income','Debts','Expenses','Budgets','Savings','Reports','Card wallet'].map(name=><button key={name} className={tab===name?'selected':''} onClick={()=>setTab(name)}>{name}</button>)}</div>{tab !== 'Card wallet' && <span className="finance-period"><CalendarDays size={14}/>{monthName} {currentDate.getFullYear()}</span>}
+    <div className="finance-control-row"><OverflowTabs label="Finance sections" primary={['Overview','Income','Expenses','Card wallet']} overflow={['Debts','Budgets','Savings','Reports']} value={tab} onChange={setTab} />{tab !== 'Card wallet' && <span className="finance-period"><CalendarDays size={14}/>{monthName} {currentDate.getFullYear()}</span>}
     {tab !== 'Card wallet' && <span className="finance-csv-actions">
       <button className="secondary-btn" onClick={exportCsv}><Download size={14}/> Export CSV</button>
       <label className="secondary-btn file-btn"><Upload size={14}/> Import CSV<input type="file" accept=".csv,text/csv" onChange={event => importCsv(event.target.files?.[0])}/></label>
