@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Search, X } from 'lucide-react'
 import { recordTags } from '../lib/planning.js'
 
-const destinations = { tasks: 'Tasks', events: 'Calendar', notes: 'Notes', reminders: 'Reminders', income: 'Finance', debts: 'Finance', expenses: 'Finance', wallet: 'Finance', courses: 'Learning', goals: 'Goals', habits: 'Habits', projects: 'Projects' }
+const destinations = { tasks: 'Tasks', events: 'Calendar', notes: 'Notes', reminders: 'Reminders', income: 'Finance', debts: 'Finance', expenses: 'Finance', budgets: 'Finance', savings: 'Finance', wallet: 'Finance', courses: 'Learning', goals: 'Goals', habits: 'Habits', projects: 'Projects' }
 
 const COMMANDS = [
   { id: 'new-task', label: 'New task', hint: 'Create a task', keywords: 'add create task todo', action: { type: 'add', kind: 'tasks' } },

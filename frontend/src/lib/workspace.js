@@ -2,7 +2,7 @@
 
 export const RECORD_KINDS = [
   'tasks', 'events', 'notes', 'reminders', 'income', 'debts',
-  'expenses', 'courses', 'goals', 'habits', 'projects', 'wallet',
+  'expenses', 'budgets', 'savings', 'courses', 'goals', 'habits', 'projects', 'wallet',
 ]
 
 export const emptyWorkspace = () =>

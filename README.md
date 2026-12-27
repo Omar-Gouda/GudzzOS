@@ -6,6 +6,8 @@ Daily planning includes natural-language quick capture (for example, `Call Ahmed
 
 Habits support specific-day or times-per-week schedules, check-ins, streaks, seven-day history and 30-day completion rates. Goals use milestones, target dates, progress history and linked tasks/projects; projects use status, deadlines, linked tasks/notes and subtask-derived progress; learning courses use lessons/modules and study-session minutes. Notes support pinning, folders, tags, Markdown formatting helpers, `[[Note title]]` links, explicit linked notes and backlinks. Home shows today's habits with check-ins, active goals and active projects.
 
+Finance includes monthly category budgets with remaining/overspend warnings, recurring income/debts/expenses expanded into summaries and forecasts, subscription tracking with monthly/yearly cost, savings goals, debt-payoff progress, a three-month cash-flow forecast, CSV import/export, and receipt attachments on income/debt/expense records. Finance records still never appear on the calendar.
+
 ## Current architecture
 
 ```mermaid

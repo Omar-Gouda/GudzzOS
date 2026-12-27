@@ -1,0 +1,74 @@
+/* Finance bundle: budgets, savings, subscriptions, forecast, CSV, receipts.
+   Grayscale glass variables only. */
+
+.finance-control-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.finance-csv-actions {
+  display: flex;
+  gap: 7px;
+  margin-left: auto;
+}
+.finance-csv-actions .secondary-btn { height: 32px; }
+
+.finance-insights {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 13px;
+  margin-top: 14px;
+}
+.finance-insight-card { padding: 16px 17px; }
+.finance-insight-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+.finance-insight-row span { font-size: 10px; font-weight: 600; }
+.finance-insight-row small { grid-column: 1; color: var(--muted); font-size: 9px; }
+.finance-insight-row b { grid-row: span 2; align-self: center; font-size: 11px; }
+.finance-insight-note { display: block; margin-top: 8px; color: var(--muted); font-size: 9px; }
+
+.finance-plan-card { margin-top: 14px; padding: 18px 20px; }
+.finance-plan-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.finance-plan-main {
+  display: grid;
+  flex: 1;
+  gap: 5px;
+  min-width: 0;
+}
+.finance-plan-main b { font-size: 11px; }
+.finance-plan-main > span:not(.progress-track) { color: var(--muted); font-size: 9px; }
+.finance-plan-main .progress-track { max-width: 420px; }
+.finance-plan-row.over .progress-track > span { background: #713333; }
+.finance-plan-row.warning .progress-track > span { background: #777; }
+.finance-plan-row > strong { font-size: 12px; }
+.debt-payoff-list { margin-top: 18px; }
+
+.receipt-editor .receipt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.receipt-link {
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+@media (max-width: 900px) {
+  .finance-insights { grid-template-columns: 1fr; }
+  .finance-csv-actions { margin-left: 0; }
+}
