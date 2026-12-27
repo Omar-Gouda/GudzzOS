@@ -181,3 +181,12 @@ export async function deleteRecordFromGoogle(record) {
   const calendar = encodeURIComponent(config.calendarId || 'primary')
   await calendarFetch(`/calendars/${calendar}/events/${existingId}`, { method: 'DELETE' })
 }
+
+/** Fetch one mirrored event back from Google (diagnostics / verify). */
+export async function fetchGoogleEvent(eventId) {
+  const config = getGcalConfig()
+  const calendar = encodeURIComponent(config.calendarId || 'primary')
+  const response = await calendarFetch(`/calendars/${calendar}/events/${eventId}`)
+  if (!response.ok) return null
+  return response.json()
+}

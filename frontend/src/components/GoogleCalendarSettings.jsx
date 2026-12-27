@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { CalendarSync } from 'lucide-react'
 import {
   GCAL_KINDS, disconnectGcal, gcalConnected, getGcalConfig, lastGcalResult,
-  recordGcalResult, requestGcalToken, setGcalConfig, syncRecordToGoogle,
+  fetchGoogleEvent, recordGcalResult, requestGcalToken, setGcalConfig, syncRecordToGoogle,
 } from '../lib/googleCalendar.js'
 
 /**
@@ -48,11 +48,25 @@ export default function GoogleCalendarSettings({ data, setToast, onGoogleEventId
         id: `gudzzos-test-${Date.now()}`, kind: 'reminders', title: 'GudzzOS test reminder',
         date: key, details: { time, notificationAt: when.getTime() },
       })
+      localStorage.setItem('gudzzos-gcal-test-event', id)
       recordGcalResult(true, 'Test event created in Google Calendar')
       setStatus(`Test event created (id ${id}). Check Google Calendar in 5 minutes for “GudzzOS test reminder” and its popup.`)
     } catch (error) {
       recordGcalResult(false, error.message)
       setStatus(`Test failed: ${error.message}`)
+    } finally { setBusy(false) }
+  }
+
+  const verifyTest = async () => {
+    const id = localStorage.getItem('gudzzos-gcal-test-event')
+    if (!id) { setStatus('No test event yet — send one first.'); return }
+    setBusy(true); setStatus('Asking Google for the test event…')
+    try {
+      const event = await fetchGoogleEvent(id)
+      if (!event) setStatus(`Google says event ${id} does not exist on your primary calendar.`)
+      else setStatus(`Google has it: “${event.summary}” · status ${event.status} · starts ${event.start?.dateTime || event.start?.date} · organizer ${event.organizer?.email || 'unknown'} · open: ${event.htmlLink}`)
+    } catch (error) {
+      setStatus(`Verify failed: ${error.message}`)
     } finally { setBusy(false) }
   }
 
@@ -111,6 +125,7 @@ export default function GoogleCalendarSettings({ data, setToast, onGoogleEventId
           : <>
               <button className="primary-btn" disabled={busy} onClick={syncAll}>Sync existing items now</button>
               <button className="secondary-btn" disabled={busy} onClick={sendTest}>Send test event</button>
+              <button className="secondary-btn" disabled={busy} onClick={verifyTest}>Verify test event</button>
               <button className="secondary-btn" disabled={busy} onClick={disconnect}>Disconnect</button>
             </>}
       </div>
