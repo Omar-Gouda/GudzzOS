@@ -212,3 +212,7 @@ Frontend checks: `npm run lint`, `npm test`, and `npm run build` pass. Nine fron
 ## UI/UX
 
 The interface uses larger readable text, stronger muted-text contrast, visible keyboard focus, larger touch targets, collapsible Home lower widgets, a shorter Finance Overview with detailed charts under Reports, proper edit/trash icons, collection sorting/density/bulk selection with remembered filters, a Calendar Agenda view, grouped editor sections with sticky actions, a mobile quick-add button and bottom-sheet More menu, and reduced-motion/reduced-transparency support. The desktop dock remains icon-only.
+
+## Logo
+
+The GudzzOS mark is the Glass G: layered gray glass panels around a white G on a dark rounded square, matching the glassmorphism interface. It is used in the dock, header, loading mark, favicon, PWA icons and Apple touch icon, generated from the same artwork at build time.
