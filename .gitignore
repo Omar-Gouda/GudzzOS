@@ -1,0 +1,26 @@
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+dist-ssr/
+.next/
+
+# Logs
+*.log
+
+# Local databases and backups
+*.dump
+*.sql.bak
+backups/
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

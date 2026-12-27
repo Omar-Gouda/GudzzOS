@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: gudzzos-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: gudzzos
+      POSTGRES_USER: gudzzos
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in backend/.env}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - gudzzos_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gudzzos -d gudzzos"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+volumes:
+  gudzzos_pgdata:
+    name: gudzzos_pgdata
