@@ -95,14 +95,20 @@ export default function CardVault({ setToast }) {
   // Crop to the card frame, upscale, and render one OCR-friendly variant.
   // Real cards fail in different ways (shiny, embossed, light-on-dark), so
   // attempts cycle through normal / inverted / threshold renderings.
-  const frameCanvas = (source, sourceWidth, sourceHeight, variant, rotate = 0) => {
+  const frameCanvas = (source, sourceWidth, sourceHeight, variant, rotate = 0, band = false) => {
     const cropWidth = sourceWidth * 0.94
     const cropHeight = Math.min(sourceHeight * 0.92, cropWidth / 1.586)
     const cropX = (sourceWidth - cropWidth) / 2
-    const cropY = (sourceHeight - cropHeight) / 2
+    let cropY = (sourceHeight - cropHeight) / 2
+    let bandHeight = cropHeight
+    if (band) {
+      // The embossed number row sits in the middle band of most cards.
+      cropY += cropHeight * 0.36
+      bandHeight = cropHeight * 0.34
+    }
     const canvas = document.createElement('canvas')
     const outWidth = 1280
-    const outHeight = Math.round(outWidth * cropHeight / cropWidth)
+    const outHeight = Math.round(outWidth * bandHeight / cropWidth)
     canvas.width = rotate ? outHeight : outWidth
     canvas.height = rotate ? outWidth : outHeight
     const context = canvas.getContext('2d')
@@ -111,15 +117,23 @@ export default function CardVault({ setToast }) {
       context.rotate(rotate * Math.PI / 180)
       context.translate(-outWidth / 2, -outHeight / 2)
     }
-    context.filter = variant === 'invert'
-      ? 'grayscale(1) invert(1) contrast(1.3)'
-      : 'grayscale(1) contrast(1.35) brightness(1.05)'
-    context.drawImage(source, cropX, cropY, cropWidth, cropHeight, 0, 0, outWidth, outHeight)
-    if (variant === 'threshold') {
+    context.filter = variant === 'color'
+      ? 'none'
+      : variant === 'red'
+      ? 'contrast(1.1)'
+      : variant === 'invert'
+        ? 'grayscale(1) invert(1) contrast(1.3)'
+        : 'grayscale(1) contrast(1.35) brightness(1.05)'
+    context.drawImage(source, cropX, cropY, cropWidth, bandHeight, 0, 0, outWidth, outHeight)
+    if (variant === 'threshold' || variant === 'red') {
       const image = context.getImageData(0, 0, canvas.width, canvas.height)
       const data = image.data
       for (let i = 0; i < data.length; i += 4) {
-        const value = data[i] > 150 ? 255 : 0
+        // 'red': metallic gold digits carry far more red than a green card
+        // body, so the red channel separates them where grayscale cannot.
+        const value = variant === 'red'
+          ? Math.max(0, Math.min(255, (data[i] - data[i + 1] * 0.55) * 1.8))
+          : (data[i] > 150 ? 255 : 0)
         data[i] = value; data[i + 1] = value; data[i + 2] = value
       }
       context.putImageData(image, 0, 0)
@@ -127,13 +141,62 @@ export default function CardVault({ setToast }) {
     return canvas
   }
 
-  const recognizeVariant = async (worker, canvas, psm) => {
+  const recognizeVariant = async (worker, canvas, psm, digitsOnly = false) => {
     await worker.setParameters({
-      tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789/ -',
+      tessedit_char_whitelist: digitsOnly
+        ? '0123456789 '
+        : 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789/ -',
       tessedit_pageseg_mode: String(psm),
     })
     const { data } = await worker.recognize(canvas)
-    return parseScannedCard(data.text)
+    return { ...parseScannedCard(data.text), _text: data.text }
+  }
+
+  // Embossed digits over busy card art often read as separate 4-digit
+  // groups across passes; vote per group slot and accept only when the
+  // assembled number passes the checksum.
+  const voteGroups = (votes, text) => {
+    const groups = String(text || '').match(/\b\d{4}\b/g) || []
+    if (groups.length !== 4) return ''
+    groups.forEach((group, slot) => {
+      votes[slot].set(group, (votes[slot].get(group) || 0) + 1)
+    })
+    const assembled = votes.map(slot =>
+      [...slot.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || '').join('')
+    return assembled.length === 16 && parseScannedCard(assembled).number ? assembled : ''
+  }
+
+  // Modern on-device OCR (PP-OCR via ONNX) reads embossed metallic digits
+  // over busy card art far better than Tesseract. Models (~6 MB) download
+  // once on first scan and are cached by the browser; frames never leave
+  // the device. Any failure falls back to the Tesseract passes.
+  const paddleRef = useRef(null)
+  const paddleFailedRef = useRef(false)
+  const paddleRecognize = async canvas => {
+    if (paddleFailedRef.current) return null
+    try {
+      if (!paddleRef.current) {
+        setScanStatus('Loading stronger on-device reader (first scan only)…')
+        const ort = await import('onnxruntime-web')
+        ort.env.wasm.wasmPaths = '/ort/'
+        const { PaddleOcrService } = await import('ppu-paddle-ocr/web')
+        const service = new PaddleOcrService({
+          model: {
+            detection: '/ocr-models/det.ort',
+            recognition: '/ocr-models/rec.ort',
+            charactersDictionary: '/ocr-models/dict.txt',
+          },
+        })
+        await service.initialize()
+        paddleRef.current = service
+      }
+      const result = await paddleRef.current.recognize(canvas)
+      const text = result?.text || (result?.lines || []).map(line => line.text).join('\n')
+      return { ...parseScannedCard(text), _text: text }
+    } catch {
+      paddleFailedRef.current = true
+      return null
+    }
   }
 
   const toggleTorch = async () => {
@@ -174,12 +237,14 @@ export default function CardVault({ setToast }) {
         if (video && video.srcObject !== stream) { video.srcObject = stream; video.play().catch(() => {}) }
         await new Promise(resolve => setTimeout(resolve, 100))
       }
-      const variants = ['normal', 'invert', 'threshold', 'normal', 'normal']
-      const psms = [6, 6, 11, 11, 6]
-      const rotations = [0, 0, 0, 0, 90]
+      const variants = ['red', 'normal', 'invert', 'normal', 'threshold', 'normal']
+      const psms = [11, 7, 11, 6, 11, 7]
+      const rotations = [0, 0, 0, 0, 0, 90]
+      const bands = [true, true, false, true, false, true]
       const textDetector = 'TextDetector' in window ? new window.TextDetector() : null
       let attempt = 0
       let best = { number: '', expiryMonth: '', expiryYear: '', holderName: '' }
+      const groupVotes = [new Map(), new Map(), new Map(), new Map()]
       const startedAt = Date.now()
       while (!liveStopRef.current) {
         const video = videoRef.current
@@ -198,13 +263,25 @@ export default function CardVault({ setToast }) {
             }
           } catch { /* fall through to OCR */ }
         }
+        if (!best.number) {
+          const paddleCanvas = frameCanvas(video, video.videoWidth, video.videoHeight, 'color')
+          const parsed = await paddleRecognize(paddleCanvas)
+          if (parsed) {
+            best = {
+              number: parsed.number || voteGroups(groupVotes, parsed._text) || best.number,
+              expiryMonth: parsed.expiryMonth || best.expiryMonth,
+              expiryYear: parsed.expiryYear || best.expiryYear,
+              holderName: parsed.holderName || best.holderName,
+            }
+          }
+        }
         const passes = best.number ? 0 : (deepPass ? variants.length : 1)
         for (let pass = 0; pass < passes && !liveStopRef.current; pass += 1) {
           const index = (attempt + pass) % variants.length
-          const canvas = frameCanvas(video, video.videoWidth, video.videoHeight, variants[index], rotations[index])
-          const parsed = await recognizeVariant(worker, canvas, psms[index])
+          const canvas = frameCanvas(video, video.videoWidth, video.videoHeight, variants[index], rotations[index], bands[index])
+          const parsed = await recognizeVariant(worker, canvas, psms[index], bands[index])
           best = {
-            number: parsed.number || best.number,
+            number: parsed.number || voteGroups(groupVotes, parsed._text) || best.number,
             expiryMonth: parsed.expiryMonth || best.expiryMonth,
             expiryYear: parsed.expiryYear || best.expiryYear,
             holderName: parsed.holderName || best.holderName,
@@ -257,7 +334,6 @@ export default function CardVault({ setToast }) {
       canvas.width = Math.round(bitmap.width * scale)
       canvas.height = Math.round(bitmap.height * scale)
       const context = canvas.getContext('2d')
-      context.filter = 'grayscale(1) contrast(1.25)'
       context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
       bitmap.close?.()
       const { createWorker } = await import('tesseract.js')
@@ -270,9 +346,32 @@ export default function CardVault({ setToast }) {
           else if (message.status) setScanStatus('Loading on-device reader…')
         },
       })
-      await worker.setParameters({ tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789/ -' })
-      const { data } = await worker.recognize(canvas)
-      const parsed = parseScannedCard(data.text)
+      let parsed = { number: '', expiryMonth: '', expiryYear: '', holderName: '' }
+      const photoVotes = [new Map(), new Map(), new Map(), new Map()]
+      const paddleResult = await paddleRecognize(frameCanvas(canvas, canvas.width, canvas.height, 'color'))
+      if (paddleResult) {
+        parsed = {
+          number: paddleResult.number || voteGroups(photoVotes, paddleResult._text) || parsed.number,
+          expiryMonth: paddleResult.expiryMonth || parsed.expiryMonth,
+          expiryYear: paddleResult.expiryYear || parsed.expiryYear,
+          holderName: paddleResult.holderName || parsed.holderName,
+        }
+      }
+      const photoPasses = [
+        ['red', 11, true], ['normal', 11, true], ['invert', 7, true], ['normal', 6, false],
+        ['threshold', 7, true], ['invert', 6, false],
+      ]
+      for (const [variant, psm, band] of photoPasses) {
+        const passCanvas = frameCanvas(canvas, canvas.width, canvas.height, variant, 0, band)
+        const result = await recognizeVariant(worker, passCanvas, psm, band)
+        parsed = {
+          number: result.number || voteGroups(photoVotes, result._text) || parsed.number,
+          expiryMonth: result.expiryMonth || parsed.expiryMonth,
+          expiryYear: result.expiryYear || parsed.expiryYear,
+          holderName: result.holderName || parsed.holderName,
+        }
+        if (parsed.number && parsed.expiryMonth) break
+      }
       if (!parsed.number && !parsed.expiryMonth) throw new Error('Could not read that card. Try brighter light, fill the frame, and keep the number flat.')
       applyParsed(parsed)
     } catch (err) {
