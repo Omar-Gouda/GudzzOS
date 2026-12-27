@@ -25,3 +25,5 @@
   .money-bars span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .focus-stats{flex-wrap:wrap}
 }
+
+.settings-actions{display:flex;gap:8px;flex-wrap:wrap;padding-top:12px}.settings-note{font-size:9px;color:var(--muted);line-height:1.6;margin:10px 0 0}.settings-note code{font-size:9px}

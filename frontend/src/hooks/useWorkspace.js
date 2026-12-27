@@ -4,6 +4,7 @@ import {
   readData, writeData,
 } from '../lib/db.js'
 import { emptyWorkspace, formatDate, initialData, makeId } from '../lib/workspace.js'
+import { deleteRecordFromGoogle, syncRecordToGoogle } from '../lib/googleCalendar.js'
 
 const apiBase = import.meta.env.VITE_API_URL || ''
 const SYNC_BATCH = 500
@@ -209,35 +210,70 @@ export function useWorkspace() {
   }
 
   // Record CRUD -------------------------------------------------------------
+  // Google Calendar mirror: fire-and-forget after local save; the returned
+  // event id is persisted quietly so later edits patch the same event.
+  const mirrorToGoogle = record => {
+    syncRecordToGoogle(record)
+      .then(googleEventId => {
+        if (googleEventId === undefined || googleEventId === record.details?.googleEventId) return
+        setData(prev => ({
+          ...prev,
+          [record.kind]: prev[record.kind].map(row => row.id === record.id
+            ? { ...row, details: { ...(row.details || {}), googleEventId: googleEventId || undefined } }
+            : row),
+        }))
+      })
+      .catch(() => { /* Google unreachable/token expired: local save already succeeded; Settings shows reconnect */ })
+  }
   const saveItem = (kind, item, id) => {
+    const existing = id ? data[kind].find(row => row.id === id) : null
+    const record = existing
+      ? { ...existing, ...item, kind, updatedAt: Date.now() }
+      : { ...item, kind, id: makeId(), createdAt: Date.now(), updatedAt: Date.now() }
     setData(prev => ({
       ...prev,
       [kind]: id
-        ? prev[kind].map(row => (row.id === id ? { ...row, ...item, kind, updatedAt: Date.now() } : row))
-        : [{ ...item, kind, id: makeId(), createdAt: Date.now(), updatedAt: Date.now() }, ...prev[kind]],
+        ? prev[kind].map(row => (row.id === id ? record : row))
+        : [record, ...prev[kind]],
     }))
     setToast(id ? 'Changes saved' : 'Added to your space')
+    mirrorToGoogle(record)
   }
   const removeItem = (kind, id) => {
+    const existing = data[kind].find(row => row.id === id)
     setData(prev => ({ ...prev, [kind]: prev[kind].filter(row => row.id !== id) }))
     setToast('Removed')
+    if (existing) deleteRecordFromGoogle(existing).catch(() => {})
   }
   const rescheduleItem = (item, kind, date) => {
+    const record = { ...item, kind, date, updatedAt: Date.now() }
     setData(prev => ({
       ...prev,
-      [kind]: prev[kind].map(row => (row.id === item.id ? { ...row, date, updatedAt: Date.now() } : row)),
+      [kind]: prev[kind].map(row => (row.id === item.id ? record : row)),
     }))
     setToast(`Moved to ${formatDate(date)}`)
+    mirrorToGoogle(record)
   }
-  const toggleTask = id =>
+  const toggleTask = id => {
+    const existing = data.tasks.find(t => t.id === id)
     setData(prev => ({
       ...prev,
       tasks: prev.tasks.map(t => (t.id === id ? { ...t, done: !t.done, updatedAt: Date.now() } : t)),
+    }))
+    if (existing) mirrorToGoogle({ ...existing, kind: 'tasks', done: !existing.done })
+  }
+  /** Persist a Google event id from Settings "Sync all" without a toast. */
+  const setGoogleEventId = (kind, id, googleEventId) =>
+    setData(prev => ({
+      ...prev,
+      [kind]: prev[kind].map(row => row.id === id
+        ? { ...row, details: { ...(row.details || {}), googleEventId: googleEventId || undefined } }
+        : row),
     }))
 
   return {
     data, ready, sync, online, user, authReady, pendingCount, toast, setToast,
     signIn, signOut, mergeLocalToServer,
-    saveItem, removeItem, rescheduleItem, toggleTask,
+    saveItem, removeItem, rescheduleItem, toggleTask, setGoogleEventId,
   }
 }

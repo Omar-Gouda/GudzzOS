@@ -1,13 +1,14 @@
 import { useState } from 'react'
 import { Activity, Clock3, Download, Sun, Wallet } from 'lucide-react'
 import NotificationsSettings from '../components/NotificationsSettings.jsx'
+import GoogleCalendarSettings from '../components/GoogleCalendarSettings.jsx'
 import { CURRENCIES, getCurrency, setCurrency } from '../lib/currency.js'
 import { normalizeData, RECORD_KINDS, todayKey } from '../lib/workspace.js'
 import { writeData } from '../lib/db.js'
 
 export default function SettingsPage({
   dark, setDark, data, setToast, currency, onCurrencyChange,
-  user, authReady, online, sync, pendingCount, onSignIn, onSignOut, onMerge,
+  user, authReady, online, sync, pendingCount, onSignIn, onSignOut, onMerge, onGoogleEventId,
 }) {
   const [backupStatus, setBackupStatus] = useState('')
 
@@ -111,6 +112,7 @@ export default function SettingsPage({
       </section>
 
       <NotificationsSettings user={user} />
+      <GoogleCalendarSettings data={data} setToast={setToast} onGoogleEventId={onGoogleEventId} />
       <ServerAccount
         user={user} authReady={authReady} online={online} sync={sync}
         pendingCount={pendingCount} onSignIn={onSignIn} onSignOut={onSignOut} onMerge={onMerge}

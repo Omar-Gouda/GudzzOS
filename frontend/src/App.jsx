@@ -193,7 +193,7 @@ export default function App() {
                   user={workspace.user} authReady={workspace.authReady} online={workspace.online}
                   sync={workspace.sync} pendingCount={workspace.pendingCount}
                   onSignIn={workspace.signIn} onSignOut={workspace.signOut}
-                  onMerge={workspace.mergeLocalToServer}
+                  onMerge={workspace.mergeLocalToServer} onGoogleEventId={workspace.setGoogleEventId}
                 />
               ) : (
                 <Collection
