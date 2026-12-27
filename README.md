@@ -208,3 +208,7 @@ Frontend checks: `npm run lint`, `npm test`, and `npm run build` pass. Nine fron
 - Recurrence is stored on dated financial records but does not generate future months. Add each month’s expected/received income and debt entry to keep historical reports accurate when amounts change.
 - Calendar month, week, and day views project events, tasks, reminders, projects, goals, courses, and dated finance records from their original collections. Edit, drag reschedule, completion, and confirmed deletion target the original record. Web Push has a per-device queue and bounded retry logic; device receipt and click behavior still need a real browser subscription.
 - The production build completed without a chunk-size warning. Browser UI automation was unavailable because the computer-use browser host did not start.
+
+## UI/UX
+
+The interface uses larger readable text, stronger muted-text contrast, visible keyboard focus, larger touch targets, collapsible Home lower widgets, a shorter Finance Overview with detailed charts under Reports, proper edit/trash icons, collection sorting/density/bulk selection with remembered filters, a Calendar Agenda view, grouped editor sections with sticky actions, a mobile quick-add button and bottom-sheet More menu, and reduced-motion/reduced-transparency support. The desktop dock remains icon-only.

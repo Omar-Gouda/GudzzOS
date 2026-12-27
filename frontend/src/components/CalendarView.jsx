@@ -12,10 +12,10 @@ export default function CalendarView({ data, add, editItem, removeItem, toggleTa
   const [anchor, setAnchor] = useState(() => new Date())
   const [deleteTarget, setDeleteTarget] = useState(null)
   const today = keyFor(new Date())
-  const start = mode === 'Week' ? mondayOf(anchor) : new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate())
-  const days = mode === 'Month' ? monthGrid(anchor.getFullYear(), anchor.getMonth()) : Array.from({ length: mode === 'Week' ? 7 : 1 }, (_, index) => { const date = new Date(start); date.setDate(start.getDate() + index); return date })
+  const start = mode === 'Week' ? mondayOf(anchor) : mode === 'Agenda' ? new Date() : new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate())
+  const days = mode === 'Month' ? monthGrid(anchor.getFullYear(), anchor.getMonth()) : Array.from({ length: mode === 'Week' ? 7 : mode === 'Agenda' ? 14 : 1 }, (_, index) => { const date = new Date(start); date.setDate(start.getDate() + index); return date })
   const entries = adaptCalendarRecords(data, days)
-  const heading = mode === 'Day'
+  const heading = mode === 'Agenda' ? 'Next 14 days' : mode === 'Day'
     ? anchor.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
     : mode === 'Week'
       ? `${days[0].toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} – ${days[6].toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}`
@@ -37,9 +37,21 @@ export default function CalendarView({ data, add, editItem, removeItem, toggleTa
 
   return <>
     <section className={`card calendar-view calendar-${mode.toLowerCase()}`}>
-      <div className="calendar-toolbar"><div className="calendar-nav"><button className="picker-icon" aria-label="Previous" onClick={() => move(-1)}><ChevronLeft size={17}/></button><button className="picker-icon" aria-label="Next" onClick={() => move(1)}><ChevronRight size={17}/></button><h2>{heading}</h2><button className="secondary-btn" onClick={() => setAnchor(new Date())}>Today</button></div><div className="calendar-modes">{['Month', 'Week', 'Day'].map(value => <button key={value} className={mode === value ? 'selected' : ''} aria-pressed={mode === value} onClick={() => setMode(value)}>{value}</button>)}</div></div>
+      <div className="calendar-toolbar"><div className="calendar-nav"><button className="picker-icon" aria-label="Previous" onClick={() => move(-1)}><ChevronLeft size={17}/></button><button className="picker-icon" aria-label="Next" onClick={() => move(1)}><ChevronRight size={17}/></button><h2>{heading}</h2><button className="secondary-btn" onClick={() => setAnchor(new Date())}>Today</button></div><div className="calendar-modes">{['Month', 'Week', 'Day', 'Agenda'].map(value => <button key={value} className={mode === value ? 'selected' : ''} aria-pressed={mode === value} onClick={() => setMode(value)}>{value}</button>)}</div></div>
       {mode === 'Month' && <div className="calendar-weekdays">{['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(day => <span key={day}>{day}</span>)}</div>}
-      <div className={`calendar-board ${mode.toLowerCase()}`}>
+      {mode === 'Agenda' ? <div className="calendar-agenda">
+        {days.map(date => {
+          const key = keyFor(date)
+          const items = itemsAt(date)
+          return <section key={key} className={`agenda-day ${key === today ? 'is-today' : ''}`}>
+            <div><h3>{date.toLocaleDateString(undefined, { weekday: 'short' })}</h3><small>{date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}{key === today ? ' · Today' : ''}</small></div>
+            <div className="agenda-items">
+              {items.length ? items.map(item => <CalendarEntry key={item.id} item={item} onOpen={openItem} onDelete={askDelete} onToggleTask={toggleTask} onDragStart={dragStart}/>) : <span className="agenda-empty">Nothing scheduled</span>}
+              <button className="add-line" onClick={() => add('events', { date: key })}><Plus size={14}/> Add on this day</button>
+            </div>
+          </section>
+        })}
+      </div> : <div className={`calendar-board ${mode.toLowerCase()}`}>
         {days.map(date => {
           const key = keyFor(date)
           const items = itemsAt(date)
@@ -59,7 +71,7 @@ export default function CalendarView({ data, add, editItem, removeItem, toggleTa
               </>}
           </div>
         })}
-      </div>
+      </div>}
     </section>
     {deleteTarget && <ConfirmationDialog title={`Move “${deleteTarget.title}” to trash?`} message="It will disappear from the calendar and can be restored from Trash." confirmLabel="Move to trash" onCancel={() => setDeleteTarget(null)} onConfirm={confirmDelete}/>}
   </>

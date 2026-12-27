@@ -18,6 +18,7 @@ export default function Dashboard({
   editTask, navigate, toggleHabit, editItem,
 }) {
   const [capture, setCapture] = useState('')
+  const [widgetsCollapsed, setWidgetsCollapsed] = useState(() => localStorage.getItem('gudzzos-home-widgets') === 'collapsed')
   const today = todayKey()
   const activeTasks = (data.tasks || []).filter(isActive)
   const top3 = activeTasks.filter(task => !task.done && task.details?.top3Date === today)
@@ -36,7 +37,7 @@ export default function Dashboard({
     setCapture('')
   }
 
-  return <div className="dashboard-grid">
+  return <div className={`dashboard-grid ${widgetsCollapsed ? 'widgets-collapsed' : ''}`}>
     <section className="card focus-card">
       <div className="card-top">
         <div><div className="eyebrow">TODAY AT A GLANCE</div><h2>Make today count.</h2><p className="workspace-quote">your life, in one place</p></div>
@@ -100,6 +101,11 @@ export default function Dashboard({
         <button onClick={() => add('notes')}><BookOpen size={15}/> Note</button>
         <button onClick={() => add('expenses')}><CreditCard size={15}/> Expense</button>
       </div>
+      <button className="secondary-btn home-widget-toggle" aria-expanded={!widgetsCollapsed} onClick={() => {
+        const next = !widgetsCollapsed
+        setWidgetsCollapsed(next)
+        localStorage.setItem('gudzzos-home-widgets', next ? 'collapsed' : 'expanded')
+      }}>{widgetsCollapsed ? 'Show goals, habits and projects' : 'Hide lower widgets'}</button>
     </section>
 
     <section className="card task-widget">

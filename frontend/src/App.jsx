@@ -8,6 +8,7 @@ import './styles/glass.css'
 import './styles/planning.css'
 import './styles/growth.css'
 import './styles/finance-bundle.css'
+import './styles/ui-ux.css'
 import { useWorkspace } from './hooks/useWorkspace.js'
 import { sections, singular, subtitle } from './lib/sections.js'
 import { getCurrency } from './lib/currency.js'
@@ -52,7 +53,16 @@ export default function App() {
   const [currency, setCurrencyState] = useState(getCurrency)
 
   const config = sections[page]
-  const navigate = name => { setPage(name); setFilter({ Tasks: 'Today', Habits: 'Today', Goals: 'Active', Projects: 'Active', Learning: 'Active' }[name] || 'All'); setMoreOpen(false) }
+  const navigate = name => {
+    setPage(name)
+    const remembered = localStorage.getItem(`gudzzos-filter-${name}`)
+    setFilter(remembered || { Tasks: 'Today', Habits: 'Today', Goals: 'Active', Projects: 'Active', Learning: 'Active' }[name] || 'All')
+    setMoreOpen(false)
+  }
+  const changeFilter = value => {
+    setFilter(value)
+    localStorage.setItem(`gudzzos-filter-${page}`, value)
+  }
   const startAdd = (kind = config.kind, initialValues = {}) => {
     setEdit({ kind, initialValues })
     setModal(true)
@@ -232,7 +242,7 @@ export default function App() {
                 />
               ) : (
                 <Collection
-                  page={page} data={data} query={query} filter={filter} setFilter={setFilter}
+                  page={page} data={data} query={query} filter={filter} setFilter={changeFilter}
                   add={startAdd} remove={workspace.removeItem}
                   archive={workspace.archiveItem} restore={workspace.restoreItem}
                   editItem={item => startEdit(config.kind, item)}
@@ -245,6 +255,7 @@ export default function App() {
         </div>
       </main>
 
+      <button className="mobile-quick-add" aria-label="Quick add task" onClick={() => startAdd('tasks')}><Plus size={24}/></button>
       <MobileNav
         page={page} moreOpen={moreOpen}
         onNavigate={navigate} onToggleMore={() => setMoreOpen(v => !v)}
