@@ -507,3 +507,68 @@ button, input, select, textarea { font-size: 13px; }
   /* + hides deeper into the corner when idle */
   .speed-dial.idle { transform: translateX(68%); opacity: .75; }
 }
+
+/* Orbit speed dial: X moves to screen centre, create = inner ring, go-to = outer ring */
+@media (max-width: 760px) {
+  .speed-dial.idle { transform: translateX(82%); opacity: .7; }
+  .speed-dial.open {
+    position: fixed; left: 0; top: 0; right: auto; bottom: auto;
+    width: 100vw; height: 100dvh; z-index: 61;
+    pointer-events: none; transform: none; opacity: 1;
+  }
+  .speed-dial.open .mobile-quick-add {
+    position: absolute; left: 50%; top: 50%; pointer-events: auto;
+    transform: translate(-50%, -50%);
+    animation: orbit-centre .35s cubic-bezier(.2,1.4,.4,1);
+  }
+  @keyframes orbit-centre { from { transform: translate(38vw, 34vh) scale(.7); } }
+  .orbit-ring { position: absolute; inset: 0; }
+  .orbit-circle {
+    position: absolute; left: 50%; top: 50%; border-radius: 50%;
+    border: 1px dashed rgba(127,127,127,.45); transform: translate(-50%, -50%);
+    animation: orbit-ring-in .4s ease both;
+  }
+  .orbit-circle.inner { width: 168px; height: 168px; }
+  .orbit-circle.outer { width: min(276px, 76vw); height: min(276px, 76vw); animation-delay: .08s; }
+  @keyframes orbit-ring-in { from { opacity: 0; scale: .6; } }
+  .orbit-btn {
+    position: absolute; left: 50%; top: 50%; pointer-events: auto;
+    display: inline-flex; align-items: center; gap: 6px; min-height: 40px;
+    padding: 8px 10px; border-radius: 999px; border: 1px solid #e2e2e2;
+    background: #fff; color: #171717; font: inherit; font-size: 12px;
+    font-weight: 650; cursor: pointer; white-space: nowrap;
+    box-shadow: 0 12px 28px rgba(0,0,0,.18);
+    animation: orbit-btn-in .45s cubic-bezier(.2,1.4,.4,1) both;
+    animation-delay: var(--delay, 0ms);
+  }
+  .orbit-btn.inner {
+    transform: translate(-50%, -50%) rotate(var(--angle)) translateY(-84px) rotate(calc(-1 * var(--angle)));
+  }
+  .orbit-btn.outer {
+    transform: translate(-50%, -50%) rotate(var(--angle)) translateY(calc(-1 * min(138px, 38vw))) rotate(calc(-1 * var(--angle)));
+  }
+  @keyframes orbit-btn-in { from { opacity: 0; margin-top: 26px; scale: .6; } }
+  .orbit-btn.active { background: #171717; color: #fff; }
+  .shell.dark .orbit-btn { background: #262626; color: #f5f5f5; border-color: #404040; }
+  .shell.dark .orbit-btn.active { background: #f5f5f5; color: #171717; }
+}
+/* Tabs: never clip the first tab; centre only when they fit */
+.overflow-tabs {
+  justify-content: flex-start; margin-inline: auto; width: fit-content;
+  max-width: 100%; overflow-x: auto; padding: 4px;
+  scroll-padding-inline: 4px; box-sizing: border-box;
+}
+.overflow-tabs > button, .overflow-tabs > .custom-select { flex: 0 0 auto; }
+
+@media (max-width: 760px) {
+  .orbit-btn.inner {
+    flex-direction: column; gap: 2px; width: 60px; height: 60px;
+    border-radius: 50%; padding: 6px 2px; font-size: 10px;
+    transform: translate(-50%, -50%) rotate(var(--angle)) translateY(-88px) rotate(calc(-1 * var(--angle)));
+  }
+  .orbit-btn.outer {
+    transform: translate(-50%, -50%) rotate(var(--angle)) translateY(calc(-1 * min(148px, 41vw))) rotate(calc(-1 * var(--angle)));
+  }
+  .orbit-circle.inner { width: 176px; height: 176px; }
+  .orbit-circle.outer { width: min(296px, 82vw); height: min(296px, 82vw); }
+}

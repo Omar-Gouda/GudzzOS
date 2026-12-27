@@ -268,31 +268,37 @@ export default function App() {
           {dialOpen && <button className="speed-dial-backdrop" aria-label="Close quick actions" onClick={() => setDialOpen(false)} />}
           <div className={`speed-dial ${dialOpen ? 'open' : ''} ${dialIdle && !dialOpen ? 'idle' : ''}`}>
             {dialOpen && (
-              <div className="speed-dial-actions">
-                <div className="speed-dial-group">
-                  <span>Create</span>
-                  {[['tasks', 'Task'], ['events', 'Event'], ['reminders', 'Reminder'], ['notes', 'Note']].map(([kind, label]) => {
-                    const Icon = sections[{ tasks: 'Tasks', events: 'Calendar', reminders: 'Reminders', notes: 'Notes' }[kind]].icon
-                    return (
-                      <button key={kind} onClick={() => { setDialOpen(false); startAdd(kind) }}>
-                        <Icon size={16} />{label}
-                      </button>
-                    )
-                  })}
-                </div>
-                <div className="speed-dial-group">
-                  <span>Go to</span>
-                  {['Reminders', 'Finance', 'Learning', 'Goals', 'Habits', 'Projects', 'Settings'].map(name => {
-                    const Icon = sections[name].icon
-                    return (
-                      <button key={name} className={page === name ? 'active' : ''} onClick={() => navigate(name)}>
-                        <Icon size={16} />{name}
-                      </button>
-                    )
-                  })}
-                </div>
+              <div className="orbit-ring" aria-hidden="true">
+                <span className="orbit-circle inner" />
+                <span className="orbit-circle outer" />
               </div>
             )}
+            {dialOpen && [['tasks', 'Task'], ['events', 'Event'], ['reminders', 'Reminder'], ['notes', 'Note']].map(([kind, label], index) => {
+              const Icon = sections[{ tasks: 'Tasks', events: 'Calendar', reminders: 'Reminders', notes: 'Notes' }[kind]].icon
+              return (
+                <button
+                  key={kind}
+                  className="orbit-btn inner"
+                  style={{ '--angle': `${index * 90}deg`, '--delay': `${index * 45}ms` }}
+                  onClick={() => { setDialOpen(false); startAdd(kind) }}
+                >
+                  <Icon size={15} />{label}
+                </button>
+              )
+            })}
+            {dialOpen && ['Finance', 'Learning', 'Goals', 'Habits', 'Projects', 'Settings'].map((name, index) => {
+              const Icon = sections[name].icon
+              return (
+                <button
+                  key={name}
+                  className={`orbit-btn outer ${page === name ? 'active' : ''}`}
+                  style={{ '--angle': `${index * 60}deg`, '--delay': `${120 + index * 45}ms` }}
+                  onClick={() => navigate(name)}
+                >
+                  <Icon size={15} />{name}
+                </button>
+              )
+            })}
             <button
               className="mobile-quick-add"
               aria-label={dialOpen ? 'Close quick actions' : 'Open quick actions'}

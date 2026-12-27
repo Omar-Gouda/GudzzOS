@@ -12,9 +12,15 @@ export default function OverflowTabs({ primary, overflow = [], value, onChange, 
     : [...primary, value]
 
   useEffect(() => {
-    barRef.current
-      ?.querySelector('[aria-selected="true"]')
-      ?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' })
+    const bar = barRef.current
+    const selected = bar?.querySelector('[aria-selected="true"]')
+    if (!bar || !selected) return
+    const left = selected.offsetLeft - 4
+    const right = left + selected.offsetWidth + 4
+    if (left < bar.scrollLeft) bar.scrollTo({ left, behavior: 'smooth' })
+    else if (right > bar.scrollLeft + bar.clientWidth) {
+      bar.scrollTo({ left: right - bar.clientWidth, behavior: 'smooth' })
+    }
   }, [value])
 
   return (
