@@ -6,6 +6,7 @@ import './styles/refinements.css'
 import './styles/ui-primitives.css'
 import './styles/glass.css'
 import './styles/planning.css'
+import './styles/growth.css'
 import { useWorkspace } from './hooks/useWorkspace.js'
 import { sections, singular, subtitle } from './lib/sections.js'
 import { getCurrency } from './lib/currency.js'
@@ -50,7 +51,7 @@ export default function App() {
   const [currency, setCurrencyState] = useState(getCurrency)
 
   const config = sections[page]
-  const navigate = name => { setPage(name); setFilter(name === 'Tasks' ? 'Today' : 'All'); setMoreOpen(false) }
+  const navigate = name => { setPage(name); setFilter({ Tasks: 'Today', Habits: 'Today', Goals: 'Active', Projects: 'Active', Learning: 'Active' }[name] || 'All'); setMoreOpen(false) }
   const startAdd = (kind = config.kind, initialValues = {}) => {
     setEdit({ kind, initialValues })
     setModal(true)
@@ -201,6 +202,7 @@ export default function App() {
                   chartData={chartData} add={startAdd} toggleTask={workspace.toggleTask}
                   toggleTop3={workspace.toggleTop3} rolloverOverdue={workspace.rolloverOverdue}
                   quickCapture={workspace.quickCapture} editTask={task => startEdit('tasks', task)}
+                  toggleHabit={workspace.toggleHabit} editItem={startEdit}
                   navigate={navigate}
                 />
               ) : page === 'Calendar' ? (
@@ -228,11 +230,12 @@ export default function App() {
                 />
               ) : (
                 <Collection
-                  page={page} data={activeData} query={query} filter={filter} setFilter={setFilter}
+                  page={page} data={data} query={query} filter={filter} setFilter={setFilter}
                   add={startAdd} remove={workspace.removeItem}
                   archive={workspace.archiveItem} restore={workspace.restoreItem}
                   editItem={item => startEdit(config.kind, item)}
                   toggleTask={workspace.toggleTask} toggleTop3={workspace.toggleTop3}
+                  toggleHabit={workspace.toggleHabit} togglePin={workspace.togglePin}
                 />
               )}
             </motion.div>
@@ -272,6 +275,7 @@ export default function App() {
             kind={edit?.kind || config.kind}
             item={edit?.item}
             initialValues={edit?.initialValues}
+            data={activeData}
             onClose={() => { setModal(false); setEdit(null) }}
             onDelete={(kind, item) => setPendingDelete({ kind, item })}
             onSave={item => {

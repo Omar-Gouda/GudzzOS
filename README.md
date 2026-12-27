@@ -4,6 +4,8 @@ GudzzOS is a personal workspace for tasks, calendar entries, notes, reminders, f
 
 Daily planning includes natural-language quick capture (for example, `Call Ahmed tomorrow at 6pm #work 30m`), recurring tasks that advance when completed, subtasks/checklists, tags and smart lists (Today, Top 3, Overdue, Open, Completed, Archived, Trash), Top 3 priorities, overdue rollover, time estimates and time blocks, archive/trash with undo, command search (`Ctrl/Cmd+K`), and keyboard shortcuts (`N` or `Alt+N` for a task, `Alt+E` for an event, `Alt+H/T/C/F` to navigate). Finance records stay in Finance and do not appear on the calendar.
 
+Habits support specific-day or times-per-week schedules, check-ins, streaks, seven-day history and 30-day completion rates. Goals use milestones, target dates, progress history and linked tasks/projects; projects use status, deadlines, linked tasks/notes and subtask-derived progress; learning courses use lessons/modules and study-session minutes. Notes support pinning, folders, tags, Markdown formatting helpers, `[[Note title]]` links, explicit linked notes and backlinks. Home shows today's habits with check-ins, active goals and active projects.
+
 ## Current architecture
 
 ```mermaid

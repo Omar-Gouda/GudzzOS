@@ -3,7 +3,8 @@ import { Check, CreditCard, Plus, Trash2, X } from 'lucide-react'
 import { motion } from 'motion/react'
 import { DatePicker } from './DatePicker.jsx'
 import TimePicker from './TimePicker.jsx'
-import { parseTags, recordTags } from '../../lib/planning.js'
+import { isActive, parseTags, recordTags } from '../../lib/planning.js'
+import { habitSchedule, studyMinutes } from '../../lib/growth.js'
 import { todayKey } from '../../lib/workspace.js'
 
 const today = () => { const date = new Date(); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}` }
@@ -11,7 +12,7 @@ const types = { tasks: 'task', events: 'event', notes: 'note', reminders: 'remin
 const localDate = timestamp => { const date = new Date(timestamp); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}` }
 
 /** Shared CRUD dialog. Card records deliberately have no PAN or CVV inputs. */
-export default function ItemModal({ kind, item, initialValues = {}, onClose, onSave, onDelete }) {
+export default function ItemModal({ kind, item, initialValues = {}, data = {}, onClose, onSave, onDelete }) {
   const oldNotification = item?.details?.notificationAt
   const [form, setForm] = useState(() => ({
     title: item?.title || initialValues.title || '', description: item?.description || '', date: item?.date || initialValues.date || (['income', 'debts', 'expenses'].includes(kind) ? today() : ''),
@@ -19,6 +20,12 @@ export default function ItemModal({ kind, item, initialValues = {}, onClose, onS
     status: item?.status || (kind === 'debts' ? 'unpaid' : 'expected'), progress: item?.progress || 0, priority: item?.priority || initialValues.priority || 'Normal', done: item?.done || false,
     tags: recordTags(item || { details: initialValues.details }).join(', '), estimateMinutes: item?.details?.estimateMinutes || initialValues.details?.estimateMinutes || '', top3: item?.details?.top3Date === todayKey() || initialValues.details?.top3Date === todayKey(),
     subtasks: item?.details?.subtasks || initialValues.details?.subtasks || [],
+    growthStatus: item?.details?.status || (kind === 'courses' ? 'Learning' : 'Active'),
+    scheduleType: habitSchedule(item).type, scheduleDays: habitSchedule(item).days,
+    targetPerWeek: habitSchedule(item).targetPerWeek,
+    linkedTaskIds: item?.details?.linkedTaskIds || [], linkedProjectIds: item?.details?.linkedProjectIds || [],
+    linkedNoteIds: item?.details?.linkedNoteIds || [], pinned: Boolean(item?.details?.pinned),
+    studyMinutes: '',
     holderName: item?.details?.holderName || '', lastFour: item?.details?.lastFour || '', expiryMonth: item?.details?.expiryMonth || '', expiryYear: item?.details?.expiryYear || '', billingLabel: item?.details?.billingLabel || '',
     notificationEnabled: Boolean(oldNotification) || (['tasks', 'events', 'reminders'].includes(kind) && Boolean(item?.date || initialValues.date)), notificationDate: oldNotification ? localDate(oldNotification) : item?.date || initialValues.date || today(), notificationTime: oldNotification ? `${String(new Date(oldNotification).getHours()).padStart(2, '0')}:${String(new Date(oldNotification).getMinutes()).padStart(2, '0')}` : item?.details?.time || item?.time || initialValues.time || '09:00',
   }))
@@ -55,6 +62,15 @@ export default function ItemModal({ kind, item, initialValues = {}, onClose, onS
       if (subtasks.length) details.subtasks = subtasks
       else delete details.subtasks
     }
+    if (['goals', 'projects', 'courses'].includes(kind)) details.status = form.growthStatus
+    if (kind === 'habits') details.schedule = { type: form.scheduleType, days: form.scheduleDays, targetPerWeek: Number(form.targetPerWeek || 3) }
+    if (['goals', 'projects'].includes(kind)) details.linkedTaskIds = form.linkedTaskIds
+    if (kind === 'goals') details.linkedProjectIds = form.linkedProjectIds
+    if (kind === 'projects' || kind === 'notes') details.linkedNoteIds = form.linkedNoteIds
+    if (kind === 'notes') details.pinned = form.pinned
+    if (kind === 'courses' && Number(form.studyMinutes)) {
+      details.studySessions = [...(details.studySessions || []), { date: todayKey(), minutes: Number(form.studyMinutes) }]
+    }
     if (form.notificationEnabled && form.notificationDate && form.notificationTime) {
       const [year, month, day] = form.notificationDate.split('-').map(Number)
       const [hour, minute] = form.notificationTime.split(':').map(Number)
@@ -79,6 +95,15 @@ export default function ItemModal({ kind, item, initialValues = {}, onClose, onS
     delete record.estimateMinutes
     delete record.top3
     delete record.subtasks
+    delete record.growthStatus
+    delete record.scheduleType
+    delete record.scheduleDays
+    delete record.targetPerWeek
+    delete record.linkedTaskIds
+    delete record.linkedProjectIds
+    delete record.linkedNoteIds
+    delete record.pinned
+    delete record.studyMinutes
     onSave({ ...record, title: form.title.trim(), ...(hasAmount ? { amount: Number(form.amount || 0) } : {}), ...(hasProgress ? { progress: Number(form.progress || 0) } : {}), details })
   }
 
@@ -91,29 +116,49 @@ export default function ItemModal({ kind, item, initialValues = {}, onClose, onS
         <div className="form-grid"><label className="form-field"><span>Card network</span><select required value={form.category} onChange={event => update('category', event.target.value)}><option value="">Choose network</option>{['Visa', 'Mastercard', 'Meeza', 'Telda Mastercard', 'Other'].map(network => <option key={network}>{network}</option>)}</select></label><label className="form-field"><span>Cardholder name</span><input required maxLength={100} autoComplete="cc-name" value={form.holderName} onChange={event => update('holderName', event.target.value)}/></label><label className="form-field"><span>Last four digits</span><input required inputMode="numeric" pattern="[0-9]{4}" maxLength={4} autoComplete="off" value={form.lastFour} onChange={event => update('lastFour', event.target.value.replace(/\D/g, '').slice(0, 4))}/></label><label className="form-field"><span>Billing label</span><input maxLength={48} placeholder="Personal" value={form.billingLabel} onChange={event => update('billingLabel', event.target.value)}/></label><label className="form-field"><span>Expiry month</span><select required value={form.expiryMonth} onChange={event => update('expiryMonth', event.target.value)}><option value="">MM</option>{Array.from({ length: 12 }, (_, index) => String(index + 1).padStart(2, '0')).map(month => <option key={month}>{month}</option>)}</select></label><label className="form-field"><span>Expiry year</span><select required value={form.expiryYear} onChange={event => update('expiryYear', event.target.value)}><option value="">YYYY</option>{Array.from({ length: 20 }, (_, index) => String(new Date().getFullYear() + index)).map(year => <option key={year}>{year}</option>)}</select></label></div>
       </> : <>
         <label className="form-field"><span>Name</span><input autoFocus required maxLength={240} value={form.title} onChange={event => update('title', event.target.value)}/></label>
-        <label className="form-field"><span>Description</span><textarea rows="3" maxLength={20000} value={form.description} onChange={event => update('description', event.target.value)}/></label>
+        {kind === 'notes' && <div className="format-toolbar" aria-label="Note formatting">
+          <button type="button" onClick={() => update('description', `${form.description}\n## Heading\n`)}>Heading</button>
+          <button type="button" onClick={() => update('description', `${form.description}**bold**`)}><b>B</b></button>
+          <button type="button" onClick={() => update('description', `${form.description}*italic*`)}><i>I</i></button>
+          <button type="button" onClick={() => update('description', `${form.description}\n- List item`)}>List</button>
+          <button type="button" onClick={() => update('description', `${form.description}\n- [ ] Checklist item`)}>Checklist</button>
+          <button type="button" onClick={() => update('description', `${form.description} [[Note title]]`)}>Link note</button>
+        </div>}
+        <label className="form-field"><span>{kind === 'notes' ? 'Note (Markdown supported; link notes with [[Title]])' : 'Description'}</span><textarea rows={kind === 'notes' ? 7 : 3} maxLength={20000} value={form.description} onChange={event => update('description', event.target.value)}/></label>
         <div className="form-grid">
           {kind !== 'notes' && <label className="form-field"><span>Date{['events', 'reminders'].includes(kind) ? '' : ' (optional)'}</span><DatePicker label={`Choose ${title} date`} value={form.date} onChange={date => { update('date', date); if (canNotify && date) { update('notificationDate', date); update('notificationEnabled', true) } else if (canNotify) update('notificationEnabled', false) }} clearable={!['events', 'reminders'].includes(kind)}/></label>}
           {['tasks', 'events', 'reminders'].includes(kind) && <label className="form-field"><span>Time (optional)</span><TimePicker label="Choose time" value={form.time} onChange={time => { update('time', time); if (time) update('notificationTime', time) }}/></label>}
           {kind === 'events' && <label className="form-field"><span>Duration (minutes)</span><input type="number" min="15" max="1440" step="15" value={form.durationMinutes} onChange={event => update('durationMinutes', event.target.value)}/></label>}
           {hasAmount && <label className="form-field"><span>Amount</span><input type="number" min="0" step="0.01" required value={form.amount} onChange={event => update('amount', event.target.value)}/></label>}
-          {kind !== 'notes' && <label className="form-field"><span>Category</span><input maxLength={120} value={form.category} onChange={event => update('category', event.target.value)}/></label>}
+          <label className="form-field"><span>{kind === 'notes' ? 'Folder' : 'Category'}</span><input maxLength={120} value={form.category} onChange={event => update('category', event.target.value)}/></label>
           {['tasks', 'income', 'debts', 'events', 'reminders'].includes(kind) && <label className="form-field"><span>Recurrence</span><select value={form.recurrence} onChange={event => update('recurrence', event.target.value)}><option value="">One time</option>{['daily', 'weekly', 'monthly', 'yearly'].map(value => <option key={value} value={value}>{value}</option>)}</select></label>}
           {['income', 'debts'].includes(kind) && <label className="form-field"><span>{kind === 'income' ? 'Receipt status' : 'Payment status'}</span><select value={form.status} onChange={event => update('status', event.target.value)}>{kind === 'income' ? <><option value="expected">Expected</option><option value="received">Received</option></> : <><option value="unpaid">Unpaid</option><option value="paid">Paid</option></>}</select></label>}
           {kind === 'tasks' && <label className="form-field"><span>Priority</span><select value={form.priority} onChange={event => update('priority', event.target.value)}><option>Low</option><option>Normal</option><option>High</option></select></label>}
           {hasProgress && <label className="form-field"><span>Progress · {form.progress}%</span><input type="range" min="0" max="100" value={form.progress} onChange={event => update('progress', event.target.value)}/></label>}
           {kind === 'tasks' && <label className="form-field"><span>Estimate (minutes)</span><input type="number" min="5" max="1440" step="5" placeholder="30" value={form.estimateMinutes} onChange={event => update('estimateMinutes', event.target.value)}/></label>}
           <label className="form-field"><span>Tags</span><input placeholder="work, home, waiting" value={form.tags} onChange={event => update('tags', event.target.value)}/></label>
+          {['goals', 'projects', 'courses'].includes(kind) && <label className="form-field"><span>Status</span><select value={form.growthStatus} onChange={event => update('growthStatus', event.target.value)}>{(kind === 'courses' ? ['Learning', 'Paused', 'Completed'] : ['Active', 'Paused', 'Completed']).map(value => <option key={value}>{value}</option>)}</select></label>}
+          {kind === 'habits' && <label className="form-field"><span>Schedule</span><select value={form.scheduleType} onChange={event => update('scheduleType', event.target.value)}><option value="daily">Specific days</option><option value="weekly">Times per week</option></select></label>}
+          {kind === 'habits' && form.scheduleType === 'weekly' && <label className="form-field"><span>Target per week</span><input type="number" min="1" max="7" value={form.targetPerWeek} onChange={event => update('targetPerWeek', event.target.value)}/></label>}
+          {kind === 'courses' && <label className="form-field"><span>Log study minutes today · {studyMinutes(item)} total</span><input type="number" min="1" max="1440" placeholder="25" value={form.studyMinutes} onChange={event => update('studyMinutes', event.target.value)}/></label>}
         </div>
         {kind === 'tasks' && <label className="setting-line planning-toggle"><div><b>Top 3 today</b><span>Pin this as one of today’s three priorities.</span></div><input type="checkbox" checked={form.top3} onChange={event => update('top3', event.target.checked)}/></label>}
+        {kind === 'habits' && form.scheduleType === 'daily' && <section className="growth-editor" aria-label="Habit days">
+          <div className="subtask-heading"><b>Due on</b><span>{form.scheduleDays.length} day{form.scheduleDays.length === 1 ? '' : 's'} a week</span></div>
+          <div className="weekday-picker">{['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day, index) => <button type="button" key={day} className={form.scheduleDays.includes(index) ? 'selected' : ''} aria-pressed={form.scheduleDays.includes(index)} onClick={() => update('scheduleDays', form.scheduleDays.includes(index) ? form.scheduleDays.filter(value => value !== index) : [...form.scheduleDays, index].sort())}>{day}</button>)}</div>
+        </section>}
+        {kind === 'notes' && <label className="setting-line planning-toggle"><div><b>Pin note</b><span>Keep it at the top of Notes.</span></div><input type="checkbox" checked={form.pinned} onChange={event => update('pinned', event.target.checked)}/></label>}
+        {['goals', 'projects'].includes(kind) && <LinkPicker title="Linked tasks" rows={(data.tasks || []).filter(isActive)} selected={form.linkedTaskIds} onChange={value => update('linkedTaskIds', value)}/>}
+        {kind === 'goals' && <LinkPicker title="Linked projects" rows={(data.projects || []).filter(isActive)} selected={form.linkedProjectIds} onChange={value => update('linkedProjectIds', value)}/>}
+        {['projects', 'notes'].includes(kind) && <LinkPicker title="Linked notes" rows={(data.notes || []).filter(row => isActive(row) && row.id !== item?.id)} selected={form.linkedNoteIds} onChange={value => update('linkedNoteIds', value)}/>}
         {hasSubtasks && <section className="subtask-editor" aria-label="Subtasks">
-          <div className="subtask-heading"><b>Subtasks</b><span>{form.subtasks.filter(entry => entry.done).length}/{form.subtasks.length} done</span></div>
+          <div className="subtask-heading"><b>{{ goals: 'Milestones', projects: 'Project tasks', courses: 'Lessons / modules' }[kind] || 'Subtasks'}</b><span>{form.subtasks.filter(entry => entry.done).length}/{form.subtasks.length} done</span></div>
           {form.subtasks.map((entry, index) => <div className="subtask-row" key={entry.id || index}>
             <input type="checkbox" aria-label={`Complete subtask ${entry.title || index + 1}`} checked={Boolean(entry.done)} onChange={event => update('subtasks', form.subtasks.map((row, rowIndex) => rowIndex === index ? { ...row, done: event.target.checked } : row))}/>
             <input aria-label={`Subtask ${index + 1}`} placeholder="Subtask" value={entry.title} onChange={event => update('subtasks', form.subtasks.map((row, rowIndex) => rowIndex === index ? { ...row, title: event.target.value } : row))}/>
             <button type="button" className="quiet-icon" aria-label="Remove subtask" onClick={() => update('subtasks', form.subtasks.filter((_row, rowIndex) => rowIndex !== index))}><Trash2 size={14}/></button>
           </div>)}
-          <button type="button" className="add-line" onClick={() => update('subtasks', [...form.subtasks, { id: crypto.randomUUID?.() || String(Date.now()), title: '', done: false }])}><Plus size={14}/> Add subtask</button>
+          <button type="button" className="add-line" onClick={() => update('subtasks', [...form.subtasks, { id: crypto.randomUUID?.() || String(Date.now()), title: '', done: false }])}><Plus size={14}/> Add {{ goals: 'milestone', projects: 'project task', courses: 'lesson' }[kind] || 'subtask'}</button>
         </section>}
         {canNotify && <div className="notification-editor"><label className="setting-line"><div><b>Send a push notification</b><span>This device must be subscribed in Settings.</span></div><input type="checkbox" checked={form.notificationEnabled} onChange={event => { const enabled = event.target.checked; update('notificationEnabled', enabled); if (enabled && !form.notificationDate) update('notificationDate', form.date || today()) }}/></label>{form.notificationEnabled && <div className="form-grid"><label className="form-field"><span>Notify date</span><DatePicker label="Choose notification date" value={form.notificationDate} onChange={date => update('notificationDate', date)} minDate={today()}/></label><label className="form-field"><span>Notify time</span><TimePicker label="Choose notification time" value={form.notificationTime} onChange={time => update('notificationTime', time)}/></label></div>}</div>}
         {validationError && <p className="account-error" role="alert">{validationError}</p>}
@@ -121,4 +166,19 @@ export default function ItemModal({ kind, item, initialValues = {}, onClose, onS
       <div className="modal-footer">{item && onDelete && <button type="button" className="danger-btn modal-delete" onClick={() => onDelete(kind, item)}>Delete {title}</button>}<button type="button" className="secondary-btn" onClick={onClose}>Cancel</button><button className="primary-btn" type="submit"><Check size={15}/>{item ? 'Save changes' : `Add ${title}`}</button></div>
     </motion.form>
   </motion.div>
+}
+
+
+function LinkPicker({ title, rows, selected, onChange }) {
+  if (!rows.length) return null
+  const toggle = id => onChange(selected.includes(id) ? selected.filter(value => value !== id) : [...selected, id])
+  return <section className="growth-editor link-picker" aria-label={title}>
+    <div className="subtask-heading"><b>{title}</b><span>{selected.length} linked</span></div>
+    <div className="link-options">
+      {rows.slice(0, 30).map(row => <label key={row.id}>
+        <input type="checkbox" checked={selected.includes(row.id)} onChange={() => toggle(row.id)}/>
+        <span>{row.title}</span>
+      </label>)}
+    </div>
+  </section>
 }

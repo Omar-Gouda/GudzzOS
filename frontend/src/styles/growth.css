@@ -1,0 +1,130 @@
+/* Habits, goals, projects, learning and notes bundle.
+   Grayscale glass variables only. */
+
+.habit-check {
+  display: grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  flex: none;
+  padding: 0;
+  border: 1px solid var(--glass-border);
+  border-radius: 50%;
+  background: var(--glass-soft);
+  color: var(--muted);
+}
+.habit-check.done {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+}
+.habit-history {
+  display: flex;
+  gap: 4px;
+  margin-top: 3px;
+}
+.habit-history i {
+  width: 18px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--line);
+}
+.habit-history i.done { background: var(--accent); }
+
+.growth-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 3px;
+}
+.growth-progress .progress-track { flex: 1; max-width: 260px; }
+.growth-progress small { color: var(--muted); font-size: 9px; }
+
+.growth-editor {
+  margin-top: 12px;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--glass-soft);
+}
+.weekday-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.weekday-picker button {
+  padding: 7px 10px;
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  background: var(--glass-input);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 650;
+}
+.weekday-picker button.selected {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+}
+.link-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px 12px;
+  max-height: 150px;
+  overflow: auto;
+}
+.link-options label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--text);
+  font-size: 10px;
+}
+.link-options input { accent-color: var(--accent); }
+.link-options span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.format-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.format-toolbar button {
+  padding: 6px 9px;
+  border: 1px solid var(--glass-border);
+  border-radius: 7px;
+  background: var(--glass-soft);
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 650;
+}
+.format-toolbar button:hover { color: var(--text); }
+
+.growth-row-button {
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+}
+.habit-main {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+}
+.projects-widget { grid-column: 1 / -1; }
+
+@media (max-width: 760px) {
+  .link-options { grid-template-columns: 1fr; }
+  .projects-widget { grid-column: auto; }
+}
