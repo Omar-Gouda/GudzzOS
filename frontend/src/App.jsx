@@ -183,7 +183,7 @@ export default function App() {
                 <Suspense fallback={<InlineLoader label="Loading finance" />}>
                   <FinanceAnalytics
                     data={data} add={startAdd} remove={workspace.removeItem}
-                    editItem={item => startEdit(item.kind, item)}
+                    editItem={item => startEdit(item.kind, item)} setToast={workspace.setToast}
                   />
                 </Suspense>
               ) : page === 'Settings' ? (
@@ -193,7 +193,7 @@ export default function App() {
                   user={workspace.user} authReady={workspace.authReady} online={workspace.online}
                   sync={workspace.sync} pendingCount={workspace.pendingCount}
                   onSignIn={workspace.signIn} onSignOut={workspace.signOut}
-                  onMerge={workspace.mergeLocalToServer}
+                  onMerge={workspace.mergeLocalToServer} onGoogleEventId={workspace.setGoogleEventId}
                 />
               ) : (
                 <Collection
