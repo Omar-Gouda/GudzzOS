@@ -30,3 +30,12 @@ test('done records are marked and notify offset is clamped to Google limits', ()
   assert.equal(event.summary, '✓ Call')
   assert.equal(event.reminders.overrides[0].minutes, 40320)
 })
+
+
+test('recurring events mirror as a Google series; recurring tasks do not', () => {
+  const event = buildCalendarEvent({ id: 'e1', kind: 'events', title: 'Standup', date: '2026-12-28', recurrence: 'weekly', details: { time: '09:00' } })
+  assert.deepEqual(event.recurrence, ['RRULE:FREQ=WEEKLY'])
+  const task = buildCalendarEvent({ id: 't1', kind: 'tasks', title: 'Review', date: '2026-12-28', recurrence: 'weekly', details: { time: '09:00', estimateMinutes: 30 } })
+  assert.equal(task.recurrence, undefined)
+  assert.equal(new Date(task.end.dateTime) - new Date(task.start.dateTime), 30 * 60_000)
+})

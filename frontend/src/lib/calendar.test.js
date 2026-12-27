@@ -53,6 +53,18 @@ test('calendar adapter excludes finance records, which have their own tracker', 
   assert.deepEqual(rows.map(row => row.sourceType), ['tasks'])
 })
 
+test('calendar adapter excludes archived and trashed records', () => {
+  const days = [new Date(2026, 11, 28)]
+  const rows = adaptCalendarRecords({
+    tasks: [
+      { id: 'active', title: 'Active', date: '2026-12-28' },
+      { id: 'archived', title: 'Archived', date: '2026-12-28', details: { archivedAt: 1 } },
+      { id: 'trashed', title: 'Trashed', date: '2026-12-28', details: { trashedAt: 1 } },
+    ],
+  }, days)
+  assert.deepEqual(rows.map(row => row.sourceId), ['active'])
+})
+
 test('calendar adapter removes deleted source rows on the next projection and uses local wall time', () => {
   const day = new Date(2026, 11, 28)
   const record = { id: 'task-local', title: 'Deadline', date: '2026-12-28', time: '09:30' }

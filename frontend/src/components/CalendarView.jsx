@@ -61,7 +61,7 @@ export default function CalendarView({ data, add, editItem, removeItem, toggleTa
         })}
       </div>
     </section>
-    {deleteTarget && <ConfirmationDialog title={`Delete “${deleteTarget.title}”?`} message={`This permanently removes the original ${deleteTarget.sourceType.slice(0, -1)} record and its calendar entry.`} onCancel={() => setDeleteTarget(null)} onConfirm={confirmDelete}/>}
+    {deleteTarget && <ConfirmationDialog title={`Move “${deleteTarget.title}” to trash?`} message="It will disappear from the calendar and can be restored from Trash." confirmLabel="Move to trash" onCancel={() => setDeleteTarget(null)} onConfirm={confirmDelete}/>}
   </>
 }
 
@@ -101,6 +101,6 @@ function CalendarEntry({ item, timed = false, onOpen, onDelete, onToggleTask, on
     {item.sourceType === 'tasks' && <button className="calendar-task-toggle" aria-label={completed ? `Reopen ${item.title}` : `Complete ${item.title}`} onClick={() => onToggleTask(item.sourceId)}>{completed ? <CheckCircle2 size={13}/> : <Circle size={13}/>}</button>}
     <button className="calendar-entry-main" title={item.title} onClick={() => onOpen(item)}><b>{item.time && `${item.time} · `}{item.title}</b></button>
     <button className="calendar-entry-action" aria-label={`Edit ${item.title}`} title="Edit or reschedule" onClick={() => onOpen(item)}><Pencil size={11}/></button>
-    <button className="calendar-entry-action delete" aria-label={`Delete ${item.title}`} title="Delete original record" onClick={() => onDelete(item)}><Trash2 size={11}/></button>
+    <button className="calendar-entry-action delete" aria-label={`Delete ${item.title}`} title="Move original record to trash" onClick={() => onDelete(item)}><Trash2 size={11}/></button>
   </article>
 }

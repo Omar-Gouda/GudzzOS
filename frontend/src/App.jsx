@@ -5,11 +5,13 @@ import './App.css'
 import './styles/refinements.css'
 import './styles/ui-primitives.css'
 import './styles/glass.css'
+import './styles/planning.css'
 import { useWorkspace } from './hooks/useWorkspace.js'
 import { sections, singular, subtitle } from './lib/sections.js'
 import { getCurrency } from './lib/currency.js'
 import { todayKey } from './lib/workspace.js'
 import { monthSummary } from './lib/finance.js'
+import { activeWorkspace, isTrashed } from './lib/planning.js'
 import SideDock from './components/navigations/SideDock.jsx'
 import TopBar from './components/layout/TopBar.jsx'
 import MobileNav from './components/layout/MobileNav.jsx'
@@ -48,24 +50,41 @@ export default function App() {
   const [currency, setCurrencyState] = useState(getCurrency)
 
   const config = sections[page]
-  const navigate = name => { setPage(name); setFilter('All'); setMoreOpen(false) }
+  const navigate = name => { setPage(name); setFilter(name === 'Tasks' ? 'Today' : 'All'); setMoreOpen(false) }
   const startAdd = (kind = config.kind, initialValues = {}) => {
     setEdit({ kind, initialValues })
     setModal(true)
   }
   const startEdit = (kind, item) => { setEdit({ kind, item }); setModal(true) }
 
-  // Ctrl/Cmd+K opens search.
+  // Keyboard shortcuts: Ctrl/Cmd+K search, Alt+N new task, Alt+E event,
+  // Alt+H/T/C/F navigate. Plain N also creates a task when not typing.
   useEffect(() => {
     const shortcut = event => {
+      const target = event.target
+      const typing = target instanceof HTMLElement
+        && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault()
         setSearchOpen(true)
+        return
+      }
+      if (typing || modal || searchOpen) return
+      const key = event.key.toLowerCase()
+      if (event.altKey && key === 'n') { event.preventDefault(); startAdd('tasks') }
+      else if (event.altKey && key === 'e') { event.preventDefault(); startAdd('events') }
+      else if (event.altKey && key === 'h') { event.preventDefault(); navigate('Home') }
+      else if (event.altKey && key === 't') { event.preventDefault(); navigate('Tasks') }
+      else if (event.altKey && key === 'c') { event.preventDefault(); navigate('Calendar') }
+      else if (event.altKey && key === 'f') { event.preventDefault(); navigate('Finance') }
+      else if (!event.altKey && !event.ctrlKey && !event.metaKey && key === 'n') {
+        event.preventDefault()
+        startAdd('tasks')
       }
     }
     addEventListener('keydown', shortcut)
     return () => removeEventListener('keydown', shortcut)
-  }, [])
+  })
 
   // Reveal the scrollbar only while scrolling.
   useEffect(() => {
@@ -104,11 +123,20 @@ export default function App() {
   }, [data, ready])
 
   // Dashboard derivations.
-  const allTasks = data.tasks || []
+  const activeData = useMemo(() => activeWorkspace(data), [data])
+  const allTasks = activeData.tasks || []
   const doneCount = allTasks.filter(t => t.done).length
-  const summary = monthSummary(data, todayKey().slice(0, 7))
-  const todayTasks = allTasks.filter(t => !t.done && (!t.date || t.date <= todayKey())).slice(0, 5)
-  const upcoming = [...data.events, ...data.reminders]
+  const summary = monthSummary(activeData, todayKey().slice(0, 7))
+  const priorityRank = { High: 0, Normal: 1, Low: 2 }
+  const todayTasks = allTasks
+    .filter(t => !t.done && (!t.date || t.date <= todayKey()))
+    .sort((a, b) =>
+      Number(b.details?.top3Date === todayKey()) - Number(a.details?.top3Date === todayKey())
+      || (priorityRank[a.priority] ?? 1) - (priorityRank[b.priority] ?? 1)
+      || String(a.date || '9999').localeCompare(String(b.date || '9999'))
+      || String(a.details?.time || '').localeCompare(String(b.details?.time || '')))
+    .slice(0, 8)
+  const upcoming = [...activeData.events, ...activeData.reminders]
     .filter(x => x.date >= todayKey())
     .sort((a, b) => a.date.localeCompare(b.date))
     .slice(0, 4)
@@ -122,10 +150,10 @@ export default function App() {
       rows.filter(x => (x.date || '').startsWith(key)).reduce((s, x) => s + Number(x.amount || 0), 0)
     return keys.map(k => ({
       month: new Date(`${k}-02`).toLocaleDateString(undefined, { month: 'short' }),
-      income: totalFor(data.income, k),
-      expenses: totalFor(data.expenses, k),
+      income: totalFor(activeData.income, k),
+      expenses: totalFor(activeData.expenses, k),
     }))
-  }, [data.income, data.expenses])
+  }, [activeData.income, activeData.expenses])
 
   if (!ready) {
     return <div className={`shell ${dark ? 'dark' : ''}`}><InitialLoader /></div>
@@ -167,15 +195,17 @@ export default function App() {
 
               {page === 'Home' ? (
                 <Dashboard
-                  data={data} todayTasks={todayTasks} doneCount={doneCount} upcoming={upcoming}
+                  data={activeData} todayTasks={todayTasks} doneCount={doneCount} upcoming={upcoming}
                   income={summary.expectedIncome} debts={summary.monthlyDebts}
                   expenses={summary.dailyExpenses} available={summary.available}
                   chartData={chartData} add={startAdd} toggleTask={workspace.toggleTask}
+                  toggleTop3={workspace.toggleTop3} rolloverOverdue={workspace.rolloverOverdue}
+                  quickCapture={workspace.quickCapture} editTask={task => startEdit('tasks', task)}
                   navigate={navigate}
                 />
               ) : page === 'Calendar' ? (
                 <CalendarView
-                  data={data} add={startAdd}
+                  data={activeData} add={startAdd}
                   editItem={(item, kind) => startEdit(kind, item)}
                   removeItem={workspace.removeItem} toggleTask={workspace.toggleTask}
                   reschedule={workspace.rescheduleItem}
@@ -183,7 +213,7 @@ export default function App() {
               ) : page === 'Finance' ? (
                 <Suspense fallback={<InlineLoader label="Loading finance" />}>
                   <FinanceAnalytics
-                    data={data} add={startAdd} remove={workspace.removeItem}
+                    data={activeData} add={startAdd} remove={workspace.removeItem}
                     editItem={item => startEdit(item.kind, item)} setToast={workspace.setToast}
                   />
                 </Suspense>
@@ -198,10 +228,11 @@ export default function App() {
                 />
               ) : (
                 <Collection
-                  page={page} data={data} query={query} filter={filter} setFilter={setFilter}
+                  page={page} data={activeData} query={query} filter={filter} setFilter={setFilter}
                   add={startAdd} remove={workspace.removeItem}
+                  archive={workspace.archiveItem} restore={workspace.restoreItem}
                   editItem={item => startEdit(config.kind, item)}
-                  toggleTask={workspace.toggleTask}
+                  toggleTask={workspace.toggleTask} toggleTop3={workspace.toggleTop3}
                 />
               )}
             </motion.div>
@@ -216,13 +247,20 @@ export default function App() {
 
       {searchOpen && (
         <SearchOverlay
-          data={data} query={query} setQuery={setQuery}
+          data={activeData} query={query} setQuery={setQuery}
           onClose={() => setSearchOpen(false)}
           onSelect={item => {
             setPage(item.page)
             startEdit(item.kind, item)
             setSearchOpen(false)
             setQuery('')
+          }}
+          onAction={action => {
+            setSearchOpen(false)
+            setQuery('')
+            if (action.type === 'add') startAdd(action.kind)
+            else if (action.type === 'navigate') navigate(action.page)
+            else if (action.type === 'rollover') workspace.rolloverOverdue()
           }}
         />
       )}
@@ -247,7 +285,9 @@ export default function App() {
 
       {pendingDelete && (
         <ConfirmationDialog
-          title={`Delete “${pendingDelete.item.title}”?`}
+          title={isTrashed(pendingDelete.item) ? `Permanently delete “${pendingDelete.item.title}”?` : `Move “${pendingDelete.item.title}” to trash?`}
+          message={isTrashed(pendingDelete.item) ? 'This permanently deletes the record. You can undo immediately after.' : 'It can be restored later from Trash.'}
+          confirmLabel={isTrashed(pendingDelete.item) ? 'Delete permanently' : 'Move to trash'}
           onCancel={() => setPendingDelete(null)}
           onConfirm={() => {
             workspace.removeItem(pendingDelete.kind, pendingDelete.item.id)
@@ -264,7 +304,7 @@ export default function App() {
             className="toast" role="status"
             initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }}
           >
-            <Check size={15} />{toast}
+            <Check size={15} /><span>{toast.message}</span>{toast.onUndo && <button className="toast-undo" onClick={toast.onUndo}>Undo</button>}
           </motion.div>
         )}
       </AnimatePresence>
