@@ -28,9 +28,11 @@ export default function CardVault({ setToast }) {
   const streamRef = useRef(null)
   const workerRef = useRef(null)
   const liveStopRef = useRef(false)
-  const captureNowRef = useRef(false)
   const [torchOn, setTorchOn] = useState(false)
   const [torchSupported, setTorchSupported] = useState(false)
+  const [showUnlock, setShowUnlock] = useState(false)
+  const [guide, setGuide] = useState('Align card in frame')
+  const [scanError, setScanError] = useState('')
 
   // Reflect auto-lock in the UI.
   useEffect(() => {
@@ -50,13 +52,13 @@ export default function CardVault({ setToast }) {
   const setup = () => run(async () => {
     if (passphrase !== confirm) throw new Error('Passphrases do not match')
     await setupVault(passphrase)
-    setPassphrase(''); setConfirm('')
+    setPassphrase(''); setConfirm(''); setShowUnlock(false)
     setToast('Vault created on this device')
   })
 
   const unlock = () => run(async () => {
     await unlockVault(passphrase)
-    setPassphrase('')
+    setPassphrase(''); setShowUnlock(false)
   })
 
   const lock = () => { lockVault(); setRevealed({}); refresh() }
@@ -212,6 +214,7 @@ export default function CardVault({ setToast }) {
   // this device until a checksum-valid number is found, then the frame
   // lights green and the form is filled for confirmation.
   const startLiveScan = async () => {
+    setScanError('')
     setError(''); setLiveOpen(true); setLiveState('scanning'); setScanning(true)
     setScanStatus('Hold the card inside the frame, flat and well lit…')
     liveStopRef.current = false
@@ -249,8 +252,6 @@ export default function CardVault({ setToast }) {
       while (!liveStopRef.current) {
         const video = videoRef.current
         if (!video || video.readyState < 2) { await new Promise(r => setTimeout(r, 200)); continue }
-        const deepPass = captureNowRef.current
-        captureNowRef.current = false
         if (textDetector) {
           try {
             const blocks = await textDetector.detect(video)
@@ -275,7 +276,7 @@ export default function CardVault({ setToast }) {
             }
           }
         }
-        const passes = best.number ? 0 : (deepPass ? variants.length : 1)
+        const passes = best.number ? 0 : (attempt % 4 === 3 ? variants.length : 1)
         for (let pass = 0; pass < passes && !liveStopRef.current; pass += 1) {
           const index = (attempt + pass) % variants.length
           const canvas = frameCanvas(video, video.videoWidth, video.videoHeight, variants[index], rotations[index], bands[index])
@@ -300,18 +301,33 @@ export default function CardVault({ setToast }) {
           return
         }
         const elapsed = Date.now() - startedAt
-        setScanStatus(elapsed > 25000
-          ? 'Still reading… fill the whole frame, avoid glare, or tap Capture now. If the number is on the back, flip the card.'
-          : elapsed > 12000
-            ? 'Still reading… move a little closer and tilt the card to kill reflections.'
-            : 'Hold the card inside the frame, flat and well lit…')
+        if (elapsed > 60000) {
+          setScanError('Scanner timed out. Try brighter light, fill the frame, hold steady — or enter the card manually below.')
+          setGuide('')
+          await stopLiveScan()
+          return
+        }
+        // Brightness check for in-scanner guidance.
+        let hint = 'Hold the card inside the frame, flat and steady'
+        try {
+          const sample = frameCanvas(video, video.videoWidth, video.videoHeight, 'color')
+          const pixels = sample.getContext('2d').getImageData(0, 0, sample.width, sample.height).data
+          let total = 0; let count = 0
+          for (let i = 0; i < pixels.length; i += 400) { total += pixels[i]; count += 1 }
+          const brightness = count ? total / count : 128
+          if (brightness < 55) hint = 'More light needed — or tap the torch'
+          else if (brightness > 225) hint = 'Too much glare — tilt the card slightly'
+          else if (elapsed > 20000) hint = 'Move closer, fill the frame, avoid reflections. Number on the back? Flip the card'
+          else if (elapsed > 10000) hint = 'A little closer, and hold steady — it may be blurry'
+        } catch { /* guidance is best-effort */ }
+        setGuide(hint)
         await new Promise(r => setTimeout(r, 250))
       }
     } catch (err) {
       if (!liveStopRef.current) {
         setError(err.name === 'NotAllowedError'
-          ? 'Camera permission was blocked. Allow camera access, or use a photo instead below.'
-          : (err.message || 'Live scan failed. You can use a photo or enter the card manually.'))
+          ? 'Camera permission was blocked. Allow camera access, or enter the card manually below.'
+          : (err.message || 'Live scan failed. You can enter the card manually below.'))
       }
       await stopLiveScan()
     }
@@ -322,66 +338,6 @@ export default function CardVault({ setToast }) {
     streamRef.current?.getTracks().forEach(track => track.stop())
     workerRef.current?.terminate().catch(() => {})
   }, [])
-
-  const scanCard = async file => {
-    if (!file) return
-    setError(''); setScanning(true); setScanStatus('Preparing photo on this device…')
-    let worker
-    try {
-      const bitmap = await createImageBitmap(file)
-      const scale = Math.min(1, 1800 / Math.max(bitmap.width, bitmap.height))
-      const canvas = document.createElement('canvas')
-      canvas.width = Math.round(bitmap.width * scale)
-      canvas.height = Math.round(bitmap.height * scale)
-      const context = canvas.getContext('2d')
-      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-      bitmap.close?.()
-      const { createWorker } = await import('tesseract.js')
-      worker = await createWorker('eng', 1, {
-        workerPath: '/ocr/worker.min.js',
-        corePath: '/ocr',
-        langPath: '/ocr',
-        logger: message => {
-          if (message.status === 'recognizing text') setScanStatus(`Reading card… ${Math.round(message.progress * 100)}%`)
-          else if (message.status) setScanStatus('Loading on-device reader…')
-        },
-      })
-      let parsed = { number: '', expiryMonth: '', expiryYear: '', holderName: '' }
-      const photoVotes = [new Map(), new Map(), new Map(), new Map()]
-      const paddleResult = await paddleRecognize(frameCanvas(canvas, canvas.width, canvas.height, 'color'))
-      if (paddleResult) {
-        parsed = {
-          number: paddleResult.number || voteGroups(photoVotes, paddleResult._text) || parsed.number,
-          expiryMonth: paddleResult.expiryMonth || parsed.expiryMonth,
-          expiryYear: paddleResult.expiryYear || parsed.expiryYear,
-          holderName: paddleResult.holderName || parsed.holderName,
-        }
-      }
-      const photoPasses = [
-        ['red', 11, true], ['normal', 11, true], ['invert', 7, true], ['normal', 6, false],
-        ['threshold', 7, true], ['invert', 6, false],
-      ]
-      for (const [variant, psm, band] of photoPasses) {
-        const passCanvas = frameCanvas(canvas, canvas.width, canvas.height, variant, 0, band)
-        const result = await recognizeVariant(worker, passCanvas, psm, band)
-        parsed = {
-          number: result.number || voteGroups(photoVotes, result._text) || parsed.number,
-          expiryMonth: result.expiryMonth || parsed.expiryMonth,
-          expiryYear: result.expiryYear || parsed.expiryYear,
-          holderName: result.holderName || parsed.holderName,
-        }
-        if (parsed.number && parsed.expiryMonth) break
-      }
-      if (!parsed.number && !parsed.expiryMonth) throw new Error('Could not read that card. Try brighter light, fill the frame, and keep the number flat.')
-      applyParsed(parsed)
-    } catch (err) {
-      setError(err.message || 'Card scan failed. You can still enter the card manually.')
-      setScanStatus('')
-    } finally {
-      await worker?.terminate().catch(() => {})
-      setScanning(false)
-    }
-  }
 
   const toggleReveal = async card => {
     if (revealed[card.id]) {
@@ -408,16 +364,23 @@ export default function CardVault({ setToast }) {
           <h3>Full card numbers, encrypted</h3>
           <p>Encrypted on this device with your passphrase. Never synced, never in backups. No CVV is collected — keep that memorized.</p>
         </div>
-        {unlocked && (
+        {exists && (
           <div className="settings-actions" style={{ paddingTop: 0 }}>
-            <button className="secondary-btn" onClick={lock}><Lock size={14} /> Lock</button>
+            {unlocked
+              ? <button className="secondary-btn" onClick={lock}><Lock size={14} /> Lock</button>
+              : <button className="secondary-btn" aria-expanded={showUnlock} onClick={() => setShowUnlock(value => !value)}><Unlock size={14} /> Unlock vault</button>}
             <button className="primary-btn" onClick={() => setAdding(value => !value)}><Plus size={15} /> Add card</button>
           </div>
         )}
       </div>
 
-      {!exists && (
-        <div className="card settings-card">
+      {!exists && !showUnlock && (
+        <button className="secondary-btn" onClick={() => setShowUnlock(true)}>
+          <ShieldCheck size={14} /> Set up encrypted vault
+        </button>
+      )}
+      {!exists && showUnlock && (
+        <div className="card settings-card vault-reveal">
           <p className="settings-note" style={{ marginTop: 0 }}>
             <ShieldCheck size={13} /> Create a vault passphrase (8+ characters). It encrypts your card numbers
             on this device only. <b>There is no recovery</b> — if you forget it, the vault cannot be opened.
@@ -432,29 +395,24 @@ export default function CardVault({ setToast }) {
         </div>
       )}
 
-      {exists && !unlocked && (
-        <div className="card settings-card">
+      {exists && !unlocked && showUnlock && (
+        <div className="card settings-card vault-reveal">
           <label className="form-field"><span>Vault passphrase</span>
             <input type="password" value={passphrase} onChange={e => setPassphrase(e.target.value)}
               autoComplete="current-password"
               onKeyDown={e => { if (e.key === 'Enter') unlock() }} /></label>
           <button className="primary-btn" onClick={unlock}><Unlock size={14} /> Unlock vault</button>
-          {cards.length > 0 && <p className="settings-note">{cards.length} encrypted card{cards.length === 1 ? '' : 's'} on this device.</p>}
+          <p className="settings-note">Password is only needed to view, copy or delete cards. Adding a card works without it.</p>
         </div>
       )}
 
-      {unlocked && adding && (
+      {exists && adding && (
         <div className="card settings-card">
           {!liveOpen && (
             <div className="settings-actions" style={{ paddingTop: 0, marginBottom: 12 }}>
               <button className="primary-btn" disabled={scanning} onClick={startLiveScan}>
                 <Camera size={15} /> Scan card
               </button>
-              <label className="secondary-btn file-btn">
-                Use a photo
-                <input type="file" accept="image/*" capture="environment" disabled={scanning}
-                  onChange={event => { scanCard(event.target.files?.[0]); event.target.value = '' }} />
-              </label>
             </div>
           )}
           {liveOpen && (
@@ -466,25 +424,28 @@ export default function CardVault({ setToast }) {
               <div className="live-scanner-status">
                 {liveState === 'found'
                   ? <><Check size={14} /> Card picked up</>
-                  : 'Align card in frame'}
+                  : guide}
               </div>
+              {torchSupported && (
+                <button
+                  className={`scanner-torch ${torchOn ? 'on' : ''}`}
+                  aria-label={torchOn ? 'Turn torch off' : 'Turn torch on'}
+                  aria-pressed={torchOn}
+                  onClick={toggleTorch}
+                >
+                  <Flashlight size={18} />
+                </button>
+              )}
               <div className="live-scanner-bar">
                 <span className="live-scanner-actions">
-                  {torchSupported && (
-                    <button className="secondary-btn" aria-pressed={torchOn} onClick={toggleTorch}>
-                      <Flashlight size={14} /> {torchOn ? 'Torch off' : 'Torch'}
-                    </button>
-                  )}
-                  <button className="secondary-btn" onClick={() => { captureNowRef.current = true; setScanStatus('Capturing a deeper read…') }}>
-                    Capture now
-                  </button>
                   <button className="secondary-btn" onClick={stopLiveScan}><X size={14} /> Cancel</button>
                 </span>
               </div>
             </div>
           )}
+          {scanError && <p className="scanner-error" role="alert">{scanError}</p>}
           <p className="settings-note" style={{ marginTop: 0 }}>
-            Scanning happens on this device; frames are not uploaded or stored. The frame lights green when the card details are picked up.
+            Scanning happens automatically on this device; frames are not uploaded or stored. The frame lights green when the card details are picked up.
           </p>
           {scanStatus && <p className="settings-note" role="status">{scanStatus}</p>}
           <div className="form-grid">
@@ -516,7 +477,7 @@ export default function CardVault({ setToast }) {
         <div className="wallet-grid" style={{ marginTop: 13 }}>
           {cards.map(card => (
             <article className="wallet-card card" key={card.id}>
-              <div className="wallet-card-top"><span>{card.network}</span><span>{card.label}</span></div>
+              <div className="wallet-card-top"><span>{card.network}</span><span>{card.label}{card.pendingAdd ? ' · unlock to view' : ''}</span></div>
               <div className="wallet-card-number">
                 {revealed[card.id] ? formatCardNumber(revealed[card.id]) : `•••• •••• •••• ${card.lastFour}`}
               </div>
