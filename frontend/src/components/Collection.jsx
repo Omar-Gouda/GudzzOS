@@ -5,6 +5,7 @@ import {
 } from 'lucide-react'
 import { motion } from 'motion/react'
 import OverflowTabs from './ui/OverflowTabs.jsx'
+import CustomSelect from './ui/CustomSelect.jsx'
 import { countLabel, sections, singular } from '../lib/sections.js'
 import { formatCurrency } from '../lib/currency.js'
 import { formatDate, todayKey } from '../lib/workspace.js'
@@ -87,13 +88,13 @@ export default function Collection({
   const bulkArchive = () => { selected.forEach(id => archive(kind, id)); setSelected(new Set()); setBulkMode(false) }
   const bulkTrash = () => { selected.forEach(id => remove(kind, id)); setSelected(new Set()); setBulkMode(false) }
   const primaryFilters = page === 'Tasks'
-    ? ['Today', 'Open', 'All']
+    ? ['All', 'Today', 'Open']
     : page === 'Habits'
-      ? ['Today', 'All']
+      ? ['All', 'Today']
       : page === 'Notes'
         ? ['All', 'Pinned']
         : ['Goals', 'Projects', 'Learning'].includes(page)
-          ? ['Active', 'All']
+          ? ['All', 'Active']
           : ['All']
   const overflowFilters = page === 'Tasks'
     ? ['Top 3', 'Overdue', 'Completed', 'Archived', 'Trash']
@@ -167,9 +168,16 @@ export default function Collection({
       </div>
 
       <div className="collection-controls">
-        <select aria-label="Sort records" value={sort} onChange={event => { setSort(event.target.value); localStorage.setItem(`gudzzos-sort-${page}`, event.target.value) }}>
-          <option value="smart">Smart sort</option><option value="date">Date</option><option value="title">Title</option><option value="newest">Newest</option><option value="oldest">Oldest</option>
-        </select>
+        <CustomSelect
+          ariaLabel="Sort records"
+          value={sort}
+          options={[
+            { value: 'smart', label: 'Smart sort' }, { value: 'date', label: 'Date' },
+            { value: 'title', label: 'Title' }, { value: 'newest', label: 'Newest' },
+            { value: 'oldest', label: 'Oldest' },
+          ]}
+          onChange={value => { setSort(value); localStorage.setItem(`gudzzos-sort-${page}`, value) }}
+        />
         <button className={`bulk-toggle ${bulkMode ? 'selected' : ''}`} aria-pressed={bulkMode} onClick={() => { setBulkMode(!bulkMode); setSelected(new Set()) }}>Select</button>
       </div>
       {bulkMode && <div className="bulk-bar"><b>{selected.size} selected</b>

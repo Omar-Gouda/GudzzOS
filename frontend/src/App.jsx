@@ -1,6 +1,6 @@
 import { Suspense, lazy, startTransition, useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { Check, Plus } from 'lucide-react'
+import { Check, Plus, X } from 'lucide-react'
 import './App.css'
 import './styles/refinements.css'
 import './styles/ui-primitives.css'
@@ -49,15 +49,16 @@ export default function App() {
   const [searchOpen, setSearchOpen] = useState(false)
   const [filter, setFilter] = useState('All')
   const [dark, setDark] = useState(false)
-  const [moreOpen, setMoreOpen] = useState(false)
+  const [dialOpen, setDialOpen] = useState(false)
+  const [dialIdle, setDialIdle] = useState(false)
   const [currency, setCurrencyState] = useState(getCurrency)
 
   const config = sections[page]
   const navigate = name => {
     setPage(name)
     const remembered = localStorage.getItem(`gudzzos-filter-${name}`)
-    setFilter(remembered || { Tasks: 'Today', Habits: 'Today', Goals: 'Active', Projects: 'Active', Learning: 'Active' }[name] || 'All')
-    setMoreOpen(false)
+    setFilter(remembered || 'All')
+    setDialOpen(false)
   }
   const changeFilter = value => {
     setFilter(value)
@@ -97,6 +98,13 @@ export default function App() {
     addEventListener('keydown', shortcut)
     return () => removeEventListener('keydown', shortcut)
   })
+
+  // The + dial tucks into the corner when unused.
+  useEffect(() => {
+    if (dialOpen) return undefined
+    const timer = setTimeout(() => setDialIdle(true), 4000)
+    return () => clearTimeout(timer)
+  }, [dialOpen, page])
 
   // Reveal the scrollbar only while scrolling.
   useEffect(() => {
@@ -255,14 +263,48 @@ export default function App() {
         </div>
       </main>
 
-      {!modal && !searchOpen && !moreOpen && page !== 'Settings' && page !== 'Finance' && (
-        <button className="mobile-quick-add" aria-label={page === 'Home' ? 'Quick add task' : `New ${singular(page)}`}
-          onClick={() => startAdd(page === 'Home' ? 'tasks' : config.kind)}><Plus size={22}/></button>
+      {!modal && !searchOpen && (
+        <>
+          {dialOpen && <button className="speed-dial-backdrop" aria-label="Close quick actions" onClick={() => setDialOpen(false)} />}
+          <div className={`speed-dial ${dialOpen ? 'open' : ''} ${dialIdle && !dialOpen ? 'idle' : ''}`}>
+            {dialOpen && (
+              <div className="speed-dial-actions">
+                <div className="speed-dial-group">
+                  <span>Create</span>
+                  {[['tasks', 'Task'], ['events', 'Event'], ['reminders', 'Reminder'], ['notes', 'Note']].map(([kind, label]) => {
+                    const Icon = sections[{ tasks: 'Tasks', events: 'Calendar', reminders: 'Reminders', notes: 'Notes' }[kind]].icon
+                    return (
+                      <button key={kind} onClick={() => { setDialOpen(false); startAdd(kind) }}>
+                        <Icon size={16} />{label}
+                      </button>
+                    )
+                  })}
+                </div>
+                <div className="speed-dial-group">
+                  <span>Go to</span>
+                  {['Reminders', 'Finance', 'Learning', 'Goals', 'Habits', 'Projects', 'Settings'].map(name => {
+                    const Icon = sections[name].icon
+                    return (
+                      <button key={name} className={page === name ? 'active' : ''} onClick={() => navigate(name)}>
+                        <Icon size={16} />{name}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+            <button
+              className="mobile-quick-add"
+              aria-label={dialOpen ? 'Close quick actions' : 'Open quick actions'}
+              aria-expanded={dialOpen}
+              onClick={() => { setDialIdle(false); setDialOpen(value => !value) }}
+            >
+              {dialOpen ? <X size={22} /> : <Plus size={22} />}
+            </button>
+          </div>
+        </>
       )}
-      <MobileNav
-        page={page} moreOpen={moreOpen}
-        onNavigate={navigate} onToggleMore={() => setMoreOpen(v => !v)}
-      />
+      <MobileNav page={page} onNavigate={navigate} />
 
       {searchOpen && (
         <SearchOverlay

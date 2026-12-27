@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import CustomSelect from './CustomSelect.jsx'
 
 /**
  * Few primary tabs; the rest live under one compact "More" picker so pages
@@ -30,15 +31,14 @@ export default function OverflowTabs({ primary, overflow = [], value, onChange, 
         </button>
       ))}
       {overflow.length > 0 && (
-        <select
+        <CustomSelect
           className="overflow-tabs-more"
-          aria-label={`More ${label}`}
+          ariaLabel={`More ${label}`}
+          placeholder="More"
           value={overflow.includes(value) ? value : ''}
-          onChange={event => event.target.value && onChange(event.target.value)}
-        >
-          <option value="">More</option>
-          {overflow.map(name => <option key={name} value={name}>{name}</option>)}
-        </select>
+          options={overflow.map(name => ({ value: name, label: name }))}
+          onChange={onChange}
+        />
       )}
     </div>
   )

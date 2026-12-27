@@ -230,3 +230,5 @@ Live scanning crops to the card frame, upscales, and cycles normal/inverted/thre
 The scanner overlay is compact (status pill plus one small control row) so the card stays visible; Chrome's native on-device TextDetector is tried first when available, with OCR passes including a rotated pass as fallback.
 
 Scanner passes start with the embossed number band (digits-only, single-line OCR) before full-card passes, photo scan uses the same multi-pass sequence, and implausible expiry years or garbage holder names are rejected instead of filling the form.
+
+All selectors are custom GudzzOS glass menus (no native select), tabs are centred with All first, Finance Overview carries cash-flow/spending/forecast/budget charts, and the mobile + is a speed dial (create + go-to pages, turns to X, tucks into the corner when idle) while the bottom dock keeps only Home/Tasks/Calendar/Notes.
