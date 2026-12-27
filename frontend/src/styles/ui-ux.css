@@ -235,3 +235,47 @@ button, input, select, textarea { font-size: 13px; }
   }
   .mobile-more button { justify-content: flex-start; width: 100%; }
 }
+
+
+/* Mobile form fixes: keep floating actions out of editors and centre sheets */
+.modal-backdrop {
+  box-sizing: border-box;
+  width: 100dvw;
+  max-width: 100dvw;
+  padding: 18px;
+}
+.item-modal {
+  box-sizing: border-box;
+  width: min(490px, 100%);
+  margin-inline: auto;
+}
+.primary-btn, .secondary-btn, .quick-actions button, .add-line,
+.filter-tabs button, .finance-tabs button, .calendar-modes button,
+.tag-filter button, .density-toggle button, .bulk-toggle {
+  padding-inline: 16px;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.primary-btn svg, .secondary-btn svg, .quick-actions button svg, .add-line svg { flex: none; }
+@media (max-width: 760px) {
+  .modal-backdrop { padding: 10px; }
+  .item-modal {
+    width: 100%;
+    max-width: 490px;
+    max-height: calc(100dvh - 20px);
+    padding: 18px 16px;
+    border-radius: 22px;
+  }
+  .form-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 10px; }
+  .form-field { min-width: 0; }
+  .primary-btn, .secondary-btn, .quick-actions button, .add-line {
+    min-height: 46px;
+    padding-inline: 18px;
+    font-size: 13px;
+  }
+  .modal-actions { gap: 10px; }
+  .modal-actions .primary-btn, .modal-actions .secondary-btn { flex: 1 1 auto; }
+}
+@media (max-width: 380px) {
+  .form-grid { grid-template-columns: minmax(0, 1fr); }
+}

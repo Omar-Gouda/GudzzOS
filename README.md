@@ -216,3 +216,5 @@ The interface uses larger readable text, stronger muted-text contrast, visible k
 ## Logo
 
 The GudzzOS mark is the Glass G: layered gray glass panels around a white G on a dark rounded square, matching the glassmorphism interface. It is used in the dock, header, loading mark, favicon, PWA icons and Apple touch icon, generated from the same artwork at build time.
+
+Mobile editors hide the floating quick-add button while a form, search or More menu is open, centre within the viewport, and give buttons enough padding so labels do not touch their edges.

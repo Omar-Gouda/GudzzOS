@@ -255,7 +255,9 @@ export default function App() {
         </div>
       </main>
 
-      <button className="mobile-quick-add" aria-label="Quick add task" onClick={() => startAdd('tasks')}><Plus size={24}/></button>
+      {!modal && !searchOpen && !moreOpen && (
+        <button className="mobile-quick-add" aria-label="Quick add task" onClick={() => startAdd('tasks')}><Plus size={24}/></button>
+      )}
       <MobileNav
         page={page} moreOpen={moreOpen}
         onNavigate={navigate} onToggleMore={() => setMoreOpen(v => !v)}
