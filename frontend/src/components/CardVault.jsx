@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Camera, Check, Copy, Eye, EyeOff, Lock, Plus, ShieldCheck, Trash2, Unlock, X } from 'lucide-react'
+import { Camera, Check, Copy, Eye, EyeOff, Flashlight, Lock, Plus, ShieldCheck, Trash2, Unlock, X } from 'lucide-react'
 import {
   addVaultCard, formatCardNumber, listVaultCards, lockVault, removeVaultCard,
   revealVaultCard, setupVault, unlockVault, vaultExists, vaultUnlocked,
@@ -28,6 +28,9 @@ export default function CardVault({ setToast }) {
   const streamRef = useRef(null)
   const workerRef = useRef(null)
   const liveStopRef = useRef(false)
+  const captureNowRef = useRef(false)
+  const [torchOn, setTorchOn] = useState(false)
+  const [torchSupported, setTorchSupported] = useState(false)
 
   // Reflect auto-lock in the UI.
   useEffect(() => {
@@ -85,7 +88,54 @@ export default function CardVault({ setToast }) {
     workerRef.current = null
     setLiveOpen(false)
     setLiveState('idle')
+    setTorchOn(false)
     setScanning(false)
+  }
+
+  // Crop to the card frame, upscale, and render one OCR-friendly variant.
+  // Real cards fail in different ways (shiny, embossed, light-on-dark), so
+  // attempts cycle through normal / inverted / threshold renderings.
+  const frameCanvas = (source, sourceWidth, sourceHeight, variant) => {
+    const cropWidth = sourceWidth * 0.94
+    const cropHeight = Math.min(sourceHeight * 0.92, cropWidth / 1.586)
+    const cropX = (sourceWidth - cropWidth) / 2
+    const cropY = (sourceHeight - cropHeight) / 2
+    const canvas = document.createElement('canvas')
+    canvas.width = 1600
+    canvas.height = Math.round(1600 * cropHeight / cropWidth)
+    const context = canvas.getContext('2d')
+    context.filter = variant === 'invert'
+      ? 'grayscale(1) invert(1) contrast(1.3)'
+      : 'grayscale(1) contrast(1.35) brightness(1.05)'
+    context.drawImage(source, cropX, cropY, cropWidth, cropHeight, 0, 0, canvas.width, canvas.height)
+    if (variant === 'threshold') {
+      const image = context.getImageData(0, 0, canvas.width, canvas.height)
+      const data = image.data
+      for (let i = 0; i < data.length; i += 4) {
+        const value = data[i] > 150 ? 255 : 0
+        data[i] = value; data[i + 1] = value; data[i + 2] = value
+      }
+      context.putImageData(image, 0, 0)
+    }
+    return canvas
+  }
+
+  const recognizeVariant = async (worker, canvas, psm) => {
+    await worker.setParameters({
+      tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789/ -',
+      tessedit_pageseg_mode: String(psm),
+    })
+    const { data } = await worker.recognize(canvas)
+    return parseScannedCard(data.text)
+  }
+
+  const toggleTorch = async () => {
+    const track = streamRef.current?.getVideoTracks()[0]
+    if (!track) return
+    try {
+      await track.applyConstraints({ advanced: [{ torch: !torchOn }] })
+      setTorchOn(value => !value)
+    } catch { setTorchSupported(false) }
   }
 
   // Live scanner: hold the card inside the frame. Frames are OCR-read on
@@ -97,16 +147,18 @@ export default function CardVault({ setToast }) {
     liveStopRef.current = false
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 960 } },
+        video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } },
         audio: false,
       })
       if (liveStopRef.current) { stream.getTracks().forEach(track => track.stop()); return }
       streamRef.current = stream
+      const track = stream.getVideoTracks()[0]
+      setTorchSupported(Boolean(track?.getCapabilities?.().torch))
+      track?.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {})
       const { createWorker } = await import('tesseract.js')
       const worker = await createWorker('eng', 1, {
         workerPath: '/ocr/worker.min.js', corePath: '/ocr', langPath: '/ocr',
       })
-      await worker.setParameters({ tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789/ -' })
       workerRef.current = worker
       // Wait for the video element + first frame.
       for (let i = 0; i < 50 && !liveStopRef.current; i += 1) {
@@ -115,29 +167,47 @@ export default function CardVault({ setToast }) {
         if (video && video.srcObject !== stream) { video.srcObject = stream; video.play().catch(() => {}) }
         await new Promise(resolve => setTimeout(resolve, 100))
       }
+      const variants = ['normal', 'invert', 'threshold', 'normal']
+      const psms = [6, 6, 11, 11]
+      let attempt = 0
+      let best = { number: '', expiryMonth: '', expiryYear: '', holderName: '' }
+      const startedAt = Date.now()
       while (!liveStopRef.current) {
         const video = videoRef.current
         if (!video || video.readyState < 2) { await new Promise(r => setTimeout(r, 200)); continue }
-        const scale = Math.min(1, 1280 / video.videoWidth)
-        const canvas = document.createElement('canvas')
-        canvas.width = Math.round(video.videoWidth * scale)
-        canvas.height = Math.round(video.videoHeight * scale)
-        const context = canvas.getContext('2d')
-        context.filter = 'grayscale(1) contrast(1.25)'
-        context.drawImage(video, 0, 0, canvas.width, canvas.height)
-        const { data } = await worker.recognize(canvas)
+        const deepPass = captureNowRef.current
+        captureNowRef.current = false
+        const passes = deepPass ? variants.length : 1
+        for (let pass = 0; pass < passes && !liveStopRef.current; pass += 1) {
+          const index = (attempt + pass) % variants.length
+          const canvas = frameCanvas(video, video.videoWidth, video.videoHeight, variants[index])
+          const parsed = await recognizeVariant(worker, canvas, psms[index])
+          best = {
+            number: parsed.number || best.number,
+            expiryMonth: parsed.expiryMonth || best.expiryMonth,
+            expiryYear: parsed.expiryYear || best.expiryYear,
+            holderName: parsed.holderName || best.holderName,
+          }
+          if (best.number) break
+        }
+        attempt += passes
         if (liveStopRef.current) break
-        const parsed = parseScannedCard(data.text)
-        if (parsed.number) {
+        if (best.number) {
           setLiveState('found')
           setScanStatus('Card picked up — filling the form…')
           navigator.vibrate?.(80)
-          applyParsed(parsed)
+          applyParsed(best)
           await new Promise(r => setTimeout(r, 900))
           await stopLiveScan()
           return
         }
-        await new Promise(r => setTimeout(r, 350))
+        const elapsed = Date.now() - startedAt
+        setScanStatus(elapsed > 25000
+          ? 'Still reading… fill the whole frame, avoid glare, or tap Capture now. If the number is on the back, flip the card.'
+          : elapsed > 12000
+            ? 'Still reading… move a little closer and tilt the card to kill reflections.'
+            : 'Hold the card inside the frame, flat and well lit…')
+        await new Promise(r => setTimeout(r, 250))
       }
     } catch (err) {
       if (!liveStopRef.current) {
@@ -277,7 +347,17 @@ export default function CardVault({ setToast }) {
                 <span>{liveState === 'found'
                   ? <><Check size={15} /> Card picked up</>
                   : 'Hold the card inside the frame…'}</span>
-                <button className="secondary-btn" onClick={stopLiveScan}><X size={14} /> Cancel</button>
+                <span style={{ display: 'inline-flex', gap: 6 }}>
+                  {torchSupported && (
+                    <button className="secondary-btn" aria-pressed={torchOn} onClick={toggleTorch}>
+                      <Flashlight size={14} /> {torchOn ? 'Torch off' : 'Torch'}
+                    </button>
+                  )}
+                  <button className="secondary-btn" onClick={() => { captureNowRef.current = true; setScanStatus('Capturing a deeper read…') }}>
+                    Capture now
+                  </button>
+                  <button className="secondary-btn" onClick={stopLiveScan}><X size={14} /> Cancel</button>
+                </span>
               </div>
             </div>
           )}
