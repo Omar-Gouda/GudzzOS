@@ -30,7 +30,6 @@ export default function Collection({
   const today = todayKey()
   const [tag, setTag] = useState('')
   const [sort, setSort] = useState(() => localStorage.getItem(`gudzzos-sort-${page}`) || 'smart')
-  const [density, setDensity] = useState(() => localStorage.getItem('gudzzos-density') || 'comfortable')
   const [bulkMode, setBulkMode] = useState(false)
   const [selected, setSelected] = useState(() => new Set())
   const tags = useMemo(
@@ -161,12 +160,9 @@ export default function Collection({
       </div>
 
       <div className="collection-controls">
-        <label>Sort <select aria-label="Sort records" value={sort} onChange={event => { setSort(event.target.value); localStorage.setItem(`gudzzos-sort-${page}`, event.target.value) }}>
-          <option value="smart">Smart</option><option value="date">Date</option><option value="title">Title</option><option value="newest">Newest</option><option value="oldest">Oldest</option>
-        </select></label>
-        <span className="density-toggle" aria-label="List density">
-          {['compact', 'comfortable'].map(value => <button key={value} className={density === value ? 'selected' : ''} aria-pressed={density === value} onClick={() => { setDensity(value); localStorage.setItem('gudzzos-density', value) }}>{value}</button>)}
-        </span>
+        <select aria-label="Sort records" value={sort} onChange={event => { setSort(event.target.value); localStorage.setItem(`gudzzos-sort-${page}`, event.target.value) }}>
+          <option value="smart">Smart sort</option><option value="date">Date</option><option value="title">Title</option><option value="newest">Newest</option><option value="oldest">Oldest</option>
+        </select>
         <button className={`bulk-toggle ${bulkMode ? 'selected' : ''}`} aria-pressed={bulkMode} onClick={() => { setBulkMode(!bulkMode); setSelected(new Set()) }}>Select</button>
       </div>
       {bulkMode && <div className="bulk-bar"><b>{selected.size} selected</b>
@@ -187,7 +183,7 @@ export default function Collection({
       )}
 
       {filtered.length ? (
-        <div className={page === 'Notes' ? 'notes-collection' : `collection-list ${density}`}>
+        <div className={page === 'Notes' ? 'notes-collection' : 'collection-list comfortable'}>
           {filtered.map(item => {
             const archived = isArchived(item) && !isTrashed(item)
             const trashed = isTrashed(item)

@@ -279,3 +279,40 @@ button, input, select, textarea { font-size: 13px; }
 @media (max-width: 380px) {
   .form-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+
+/* Minimal mobile pass: one clear action per page, calmer controls */
+@media (max-width: 760px) {
+  body { font-size: 14px; }
+  .topbar { height: 54px; padding-inline: 14px; }
+  .icon-btn, .quiet-icon, .picker-icon, .icon-soft { min-width: 38px; min-height: 38px; width: 38px; height: 38px; }
+  .header-logo .gudzz-logo-mark { width: 30px; height: 30px; }
+  .page-wrap { padding: 22px 14px 132px; }
+  .page-heading { margin-bottom: 16px; }
+  .page-heading h1 { font-size: 24px; margin: 5px 0 4px; }
+  .page-heading p { font-size: 12px; }
+  .page-new-btn, .large-empty .primary-btn, .quick-actions { display: none !important; }
+  .primary-btn, .secondary-btn, .add-line {
+    min-height: 40px; height: auto; padding: 8px 14px; font-size: 13px; border-radius: 11px;
+  }
+  .filter-tabs, .finance-tabs, .calendar-modes { padding: 3px; border-radius: 12px; }
+  .filter-tabs button, .finance-tabs button, .calendar-modes button, .tag-filter button {
+    min-height: 34px; padding: 6px 11px; font-size: 12px; border-radius: 9px;
+  }
+  .collection-toolbar { margin-bottom: 8px; }
+  .collection-controls { gap: 6px; margin-bottom: 10px; }
+  .collection-controls select, .bulk-toggle {
+    min-height: 34px; height: 34px; padding: 0 10px; font-size: 12px; border-radius: 10px;
+  }
+  .large-empty { min-height: 150px; margin-top: 12px; padding: 22px 16px; }
+  .mobile-quick-add { width: 52px; height: 52px; right: 14px; bottom: calc(78px + env(safe-area-inset-bottom)); }
+  .calendar-view { padding: 10px; }
+  .calendar-toolbar { gap: 6px; margin-bottom: 8px; }
+  .calendar-nav h2 { min-width: 0; font-size: 14px; }
+  .calendar-day { min-height: 58px; padding: 3px; }
+  .settings-card { padding: 16px; }
+  .settings-section-title h3 { font-size: 14px; }
+  .setting-line { min-height: 46px; }
+  .card { padding: 15px; border-radius: 16px; }
+  .record-card { padding: 12px; border-radius: 14px; }
+}
