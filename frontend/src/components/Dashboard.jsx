@@ -2,7 +2,7 @@ import { Suspense, lazy, useState } from 'react'
 import { formatCurrency } from '../lib/currency.js'
 import {
   ArrowUpRight, CalendarDays, Check, Circle, BookOpen, CreditCard,
-  Plus, RotateCcw, Sparkles, Star,
+  Plus, RotateCcw, Star,
 } from 'lucide-react'
 const DashboardTrend = lazy(() => import('./DashboardTrend.jsx'))
 import { Empty } from './Empty.jsx'
@@ -52,7 +52,6 @@ export default function Dashboard({
       </div>
 
       <form className="quick-capture" onSubmit={submitCapture}>
-        <Sparkles size={16}/>
         <input
           aria-label="Quick capture a task"
           placeholder="Quick capture: Call Ahmed tomorrow at 6pm #work 30m"
