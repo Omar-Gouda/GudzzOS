@@ -1,8 +1,10 @@
 import { useState } from 'react'
-import { Check, CreditCard, X } from 'lucide-react'
+import { Check, CreditCard, Plus, Trash2, X } from 'lucide-react'
 import { motion } from 'motion/react'
 import { DatePicker } from './DatePicker.jsx'
 import TimePicker from './TimePicker.jsx'
+import { parseTags, recordTags } from '../../lib/planning.js'
+import { todayKey } from '../../lib/workspace.js'
 
 const today = () => { const date = new Date(); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}` }
 const types = { tasks: 'task', events: 'event', notes: 'note', reminders: 'reminder', income: 'income source', debts: 'debt', expenses: 'expense', courses: 'course', goals: 'goal', habits: 'habit', projects: 'project', wallet: 'card reference' }
@@ -13,8 +15,10 @@ export default function ItemModal({ kind, item, initialValues = {}, onClose, onS
   const oldNotification = item?.details?.notificationAt
   const [form, setForm] = useState(() => ({
     title: item?.title || initialValues.title || '', description: item?.description || '', date: item?.date || initialValues.date || (['income', 'debts', 'expenses'].includes(kind) ? today() : ''),
-    time: item?.details?.time || item?.time || initialValues.time || '', durationMinutes: item?.details?.durationMinutes || 60, category: item?.category || '', amount: item?.amount || '', recurrence: item?.recurrence || '',
-    status: item?.status || (kind === 'debts' ? 'unpaid' : 'expected'), progress: item?.progress || 0, priority: item?.priority || 'Normal', done: item?.done || false,
+    time: item?.details?.time || item?.time || initialValues.time || initialValues.details?.time || '', durationMinutes: item?.details?.durationMinutes || 60, category: item?.category || '', amount: item?.amount || '', recurrence: item?.recurrence || initialValues.recurrence || '',
+    status: item?.status || (kind === 'debts' ? 'unpaid' : 'expected'), progress: item?.progress || 0, priority: item?.priority || initialValues.priority || 'Normal', done: item?.done || false,
+    tags: recordTags(item || { details: initialValues.details }).join(', '), estimateMinutes: item?.details?.estimateMinutes || initialValues.details?.estimateMinutes || '', top3: item?.details?.top3Date === todayKey() || initialValues.details?.top3Date === todayKey(),
+    subtasks: item?.details?.subtasks || initialValues.details?.subtasks || [],
     holderName: item?.details?.holderName || '', lastFour: item?.details?.lastFour || '', expiryMonth: item?.details?.expiryMonth || '', expiryYear: item?.details?.expiryYear || '', billingLabel: item?.details?.billingLabel || '',
     notificationEnabled: Boolean(oldNotification) || (['tasks', 'events', 'reminders'].includes(kind) && Boolean(item?.date || initialValues.date)), notificationDate: oldNotification ? localDate(oldNotification) : item?.date || initialValues.date || today(), notificationTime: oldNotification ? `${String(new Date(oldNotification).getHours()).padStart(2, '0')}:${String(new Date(oldNotification).getMinutes()).padStart(2, '0')}` : item?.details?.time || item?.time || initialValues.time || '09:00',
   }))
@@ -23,6 +27,7 @@ export default function ItemModal({ kind, item, initialValues = {}, onClose, onS
   const title = types[kind] || 'item'
   const hasAmount = ['income', 'debts', 'expenses'].includes(kind)
   const hasProgress = ['goals', 'courses', 'projects'].includes(kind)
+  const hasSubtasks = ['tasks', 'goals', 'courses', 'projects'].includes(kind)
   const canNotify = ['tasks', 'events', 'reminders'].includes(kind)
 
   function save(event) {
@@ -36,6 +41,20 @@ export default function ItemModal({ kind, item, initialValues = {}, onClose, onS
       return
     }
     const details = { ...(item?.details || {}), time: form.time, durationMinutes: Number(form.durationMinutes || 60) }
+    const tags = parseTags(form.tags)
+    if (tags.length) details.tags = tags
+    else delete details.tags
+    if (kind === 'tasks' && Number(form.estimateMinutes)) details.estimateMinutes = Number(form.estimateMinutes)
+    else if (kind === 'tasks') delete details.estimateMinutes
+    if (kind === 'tasks' && form.top3) details.top3Date = todayKey()
+    else if (kind === 'tasks') delete details.top3Date
+    if (hasSubtasks) {
+      const subtasks = form.subtasks
+        .map(entry => ({ id: entry.id || crypto.randomUUID?.() || String(Date.now() + Math.random()), title: entry.title.trim(), done: Boolean(entry.done) }))
+        .filter(entry => entry.title)
+      if (subtasks.length) details.subtasks = subtasks
+      else delete details.subtasks
+    }
     if (form.notificationEnabled && form.notificationDate && form.notificationTime) {
       const [year, month, day] = form.notificationDate.split('-').map(Number)
       const [hour, minute] = form.notificationTime.split(':').map(Number)
@@ -56,6 +75,10 @@ export default function ItemModal({ kind, item, initialValues = {}, onClose, onS
     delete record.billingLabel
     delete record.amount
     delete record.progress
+    delete record.tags
+    delete record.estimateMinutes
+    delete record.top3
+    delete record.subtasks
     onSave({ ...record, title: form.title.trim(), ...(hasAmount ? { amount: Number(form.amount || 0) } : {}), ...(hasProgress ? { progress: Number(form.progress || 0) } : {}), details })
   }
 
@@ -71,15 +94,27 @@ export default function ItemModal({ kind, item, initialValues = {}, onClose, onS
         <label className="form-field"><span>Description</span><textarea rows="3" maxLength={20000} value={form.description} onChange={event => update('description', event.target.value)}/></label>
         <div className="form-grid">
           {kind !== 'notes' && <label className="form-field"><span>Date{['events', 'reminders'].includes(kind) ? '' : ' (optional)'}</span><DatePicker label={`Choose ${title} date`} value={form.date} onChange={date => { update('date', date); if (canNotify && date) { update('notificationDate', date); update('notificationEnabled', true) } else if (canNotify) update('notificationEnabled', false) }} clearable={!['events', 'reminders'].includes(kind)}/></label>}
-          {['events', 'reminders'].includes(kind) && <label className="form-field"><span>Time (optional)</span><TimePicker label="Choose time" value={form.time} onChange={time => { update('time', time); if (time) update('notificationTime', time) }}/></label>}
+          {['tasks', 'events', 'reminders'].includes(kind) && <label className="form-field"><span>Time (optional)</span><TimePicker label="Choose time" value={form.time} onChange={time => { update('time', time); if (time) update('notificationTime', time) }}/></label>}
           {kind === 'events' && <label className="form-field"><span>Duration (minutes)</span><input type="number" min="15" max="1440" step="15" value={form.durationMinutes} onChange={event => update('durationMinutes', event.target.value)}/></label>}
           {hasAmount && <label className="form-field"><span>Amount</span><input type="number" min="0" step="0.01" required value={form.amount} onChange={event => update('amount', event.target.value)}/></label>}
           {kind !== 'notes' && <label className="form-field"><span>Category</span><input maxLength={120} value={form.category} onChange={event => update('category', event.target.value)}/></label>}
-          {['income', 'debts', 'events', 'reminders'].includes(kind) && <label className="form-field"><span>Recurrence</span><select value={form.recurrence} onChange={event => update('recurrence', event.target.value)}><option value="">One time</option>{['daily', 'weekly', 'monthly', 'yearly'].map(value => <option key={value} value={value}>{value}</option>)}</select></label>}
+          {['tasks', 'income', 'debts', 'events', 'reminders'].includes(kind) && <label className="form-field"><span>Recurrence</span><select value={form.recurrence} onChange={event => update('recurrence', event.target.value)}><option value="">One time</option>{['daily', 'weekly', 'monthly', 'yearly'].map(value => <option key={value} value={value}>{value}</option>)}</select></label>}
           {['income', 'debts'].includes(kind) && <label className="form-field"><span>{kind === 'income' ? 'Receipt status' : 'Payment status'}</span><select value={form.status} onChange={event => update('status', event.target.value)}>{kind === 'income' ? <><option value="expected">Expected</option><option value="received">Received</option></> : <><option value="unpaid">Unpaid</option><option value="paid">Paid</option></>}</select></label>}
           {kind === 'tasks' && <label className="form-field"><span>Priority</span><select value={form.priority} onChange={event => update('priority', event.target.value)}><option>Low</option><option>Normal</option><option>High</option></select></label>}
           {hasProgress && <label className="form-field"><span>Progress · {form.progress}%</span><input type="range" min="0" max="100" value={form.progress} onChange={event => update('progress', event.target.value)}/></label>}
+          {kind === 'tasks' && <label className="form-field"><span>Estimate (minutes)</span><input type="number" min="5" max="1440" step="5" placeholder="30" value={form.estimateMinutes} onChange={event => update('estimateMinutes', event.target.value)}/></label>}
+          <label className="form-field"><span>Tags</span><input placeholder="work, home, waiting" value={form.tags} onChange={event => update('tags', event.target.value)}/></label>
         </div>
+        {kind === 'tasks' && <label className="setting-line planning-toggle"><div><b>Top 3 today</b><span>Pin this as one of today’s three priorities.</span></div><input type="checkbox" checked={form.top3} onChange={event => update('top3', event.target.checked)}/></label>}
+        {hasSubtasks && <section className="subtask-editor" aria-label="Subtasks">
+          <div className="subtask-heading"><b>Subtasks</b><span>{form.subtasks.filter(entry => entry.done).length}/{form.subtasks.length} done</span></div>
+          {form.subtasks.map((entry, index) => <div className="subtask-row" key={entry.id || index}>
+            <input type="checkbox" aria-label={`Complete subtask ${entry.title || index + 1}`} checked={Boolean(entry.done)} onChange={event => update('subtasks', form.subtasks.map((row, rowIndex) => rowIndex === index ? { ...row, done: event.target.checked } : row))}/>
+            <input aria-label={`Subtask ${index + 1}`} placeholder="Subtask" value={entry.title} onChange={event => update('subtasks', form.subtasks.map((row, rowIndex) => rowIndex === index ? { ...row, title: event.target.value } : row))}/>
+            <button type="button" className="quiet-icon" aria-label="Remove subtask" onClick={() => update('subtasks', form.subtasks.filter((_row, rowIndex) => rowIndex !== index))}><Trash2 size={14}/></button>
+          </div>)}
+          <button type="button" className="add-line" onClick={() => update('subtasks', [...form.subtasks, { id: crypto.randomUUID?.() || String(Date.now()), title: '', done: false }])}><Plus size={14}/> Add subtask</button>
+        </section>}
         {canNotify && <div className="notification-editor"><label className="setting-line"><div><b>Send a push notification</b><span>This device must be subscribed in Settings.</span></div><input type="checkbox" checked={form.notificationEnabled} onChange={event => { const enabled = event.target.checked; update('notificationEnabled', enabled); if (enabled && !form.notificationDate) update('notificationDate', form.date || today()) }}/></label>{form.notificationEnabled && <div className="form-grid"><label className="form-field"><span>Notify date</span><DatePicker label="Choose notification date" value={form.notificationDate} onChange={date => update('notificationDate', date)} minDate={today()}/></label><label className="form-field"><span>Notify time</span><TimePicker label="Choose notification time" value={form.notificationTime} onChange={time => update('notificationTime', time)}/></label></div>}</div>}
         {validationError && <p className="account-error" role="alert">{validationError}</p>}
       </>}

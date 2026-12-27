@@ -1,6 +1,8 @@
 # GudzzOS
 
-GudzzOS is a personal workspace for tasks, calendar entries, notes, reminders, finances, learning, goals, habits, and projects. It uses a grayscale design system, a floating navigation dock, IndexedDB for local availability, and an optional self-hosted PostgreSQL API for accounts and sync.
+GudzzOS is a personal workspace for tasks, calendar entries, notes, reminders, finances, learning, goals, habits, and projects. It uses a grayscale glassmorphism design system, a floating navigation dock, IndexedDB for local availability, and an optional self-hosted PostgreSQL API for accounts and sync.
+
+Daily planning includes natural-language quick capture (for example, `Call Ahmed tomorrow at 6pm #work 30m`), recurring tasks that advance when completed, subtasks/checklists, tags and smart lists (Today, Top 3, Overdue, Open, Completed, Archived, Trash), Top 3 priorities, overdue rollover, time estimates and time blocks, archive/trash with undo, command search (`Ctrl/Cmd+K`), and keyboard shortcuts (`N` or `Alt+N` for a task, `Alt+E` for an event, `Alt+H/T/C/F` to navigate). Finance records stay in Finance and do not appear on the calendar.
 
 ## Current architecture
 

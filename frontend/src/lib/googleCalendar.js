@@ -100,7 +100,7 @@ export function disconnectGcal() {
  */
 export function buildCalendarEvent(record) {
   const time = record.details?.time || record.time || ''
-  const duration = Number(record.details?.durationMinutes || 60)
+  const duration = Number(record.details?.durationMinutes || record.details?.estimateMinutes || 60)
   let start, end, startMs
   if (time) {
     startMs = new Date(`${record.date}T${time}:00`).getTime()
@@ -119,11 +119,15 @@ export function buildCalendarEvent(record) {
     ? Math.min(40320, Math.max(0, Math.round((startMs - notifyAt) / 60_000)))
     : 0
   const label = { tasks: 'Task', events: 'Event', reminders: 'Reminder' }[record.kind] || 'Item'
+  const frequency = { daily: 'DAILY', weekly: 'WEEKLY', monthly: 'MONTHLY', yearly: 'YEARLY' }[record.recurrence]
   return {
     summary: `${record.done ? '✓ ' : ''}${record.title}`,
     description: [record.description, `— ${label} from GudzzOS`].filter(Boolean).join('\n\n'),
     start,
     end,
+    // Recurring tasks advance locally when completed, so only events and
+    // reminders use a Google recurrence series.
+    ...(frequency && record.kind !== 'tasks' ? { recurrence: [`RRULE:FREQ=${frequency}`] } : {}),
     reminders: { useDefault: false, overrides: [{ method: 'popup', minutes }] },
     extendedProperties: { private: { gudzzosId: record.id, gudzzosKind: record.kind } },
   }
@@ -159,7 +163,7 @@ export async function syncRecordToGoogle(record) {
     const d = new Date(Number(record.details.notificationAt))
     record = { ...record, date: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
   }
-  if (!record.date) {
+  if (!record.date || record.details?.archivedAt || record.details?.trashedAt) {
     if (existingId) await calendarFetch(`/calendars/${calendar}/events/${existingId}`, { method: 'DELETE' })
     return null
   }

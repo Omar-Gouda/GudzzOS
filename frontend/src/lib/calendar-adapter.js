@@ -1,4 +1,5 @@
 import { localDateKey, recursOn } from './calendar.js'
+import { isActive } from './planning.js'
 
 // Finance records (income, debts, expenses) are intentionally excluded:
 // they have their own tracker and must not appear on the calendar.
@@ -13,6 +14,7 @@ export function adaptCalendarRecords(data, visibleDays) {
   const result = []
   for (const sourceType of CALENDAR_SOURCES) {
     for (const record of data[sourceType] || []) {
+      if (!isActive(record)) continue
       const date = record.date || record.deadline || record.dueDate || ''
       if (!date) continue
       const source = { ...record, date }

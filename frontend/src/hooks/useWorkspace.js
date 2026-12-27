@@ -3,7 +3,8 @@ import {
   clearQueuedOperations, getQueuedOperations, queueDiff, queueLocalImport,
   readData, writeData,
 } from '../lib/db.js'
-import { emptyWorkspace, formatDate, initialData, makeId } from '../lib/workspace.js'
+import { emptyWorkspace, formatDate, initialData, makeId, todayKey } from '../lib/workspace.js'
+import { completeRecurringTask, isActive, isTrashed, parseQuickCapture } from '../lib/planning.js'
 import { deleteRecordFromGoogle, recordGcalResult, syncRecordToGoogle, trySilentReconnect } from '../lib/googleCalendar.js'
 
 const apiBase = import.meta.env.VITE_API_URL || ''
@@ -42,7 +43,8 @@ export function useWorkspace() {
   const [user, setUser] = useState(null)
   const [authReady, setAuthReady] = useState(false)
   const [pendingCount, setPendingCount] = useState(0)
-  const [toast, setToast] = useState('')
+  const [toast, setToastState] = useState(null)
+  const setToast = value => setToastState(typeof value === 'string' ? { message: value } : value)
   const lastDataRef = useRef(null)
   const latestDataRef = useRef(initialData)
   const persistChainRef = useRef(Promise.resolve())
@@ -179,7 +181,7 @@ export function useWorkspace() {
 
   useEffect(() => {
     if (!toast) return
-    const t = setTimeout(() => setToast(''), 2600)
+    const t = setTimeout(() => setToastState(null), toast?.onUndo ? 9000 : 3200)
     return () => clearTimeout(t)
   }, [toast])
 
@@ -233,7 +235,7 @@ export function useWorkspace() {
         setToast(`Saved locally, but Google Calendar sync failed: ${error.message}`)
       })
   }
-  const saveItem = (kind, item, id) => {
+  const saveItem = (kind, item, id, options = {}) => {
     const existing = id ? data[kind].find(row => row.id === id) : null
     const record = existing
       ? { ...existing, ...item, kind, updatedAt: Date.now() }
@@ -244,14 +246,69 @@ export function useWorkspace() {
         ? prev[kind].map(row => (row.id === id ? record : row))
         : [record, ...prev[kind]],
     }))
-    setToast(id ? 'Changes saved' : 'Added to your space')
+    setToast(options.toastMessage || (id ? 'Changes saved' : 'Added to your space'))
     mirrorToGoogle(record)
+    return record
+  }
+  const snapshot = () => JSON.parse(JSON.stringify(latestDataRef.current || data))
+  const undoToast = (message, before, records = []) => setToast({
+    message,
+    onUndo: () => {
+      setData(before)
+      records.forEach(record => mirrorToGoogle(record))
+      setToast('Undone')
+    },
+  })
+  const updateRecord = (kind, id, updater) => {
+    const existing = data[kind]?.find(row => row.id === id)
+    if (!existing) return null
+    const record = updater(existing)
+    setData(prev => ({
+      ...prev,
+      [kind]: prev[kind].map(row => (row.id === id ? record : row)),
+    }))
+    return record
+  }
+  const archiveItem = (kind, id) => {
+    const before = snapshot()
+    const existing = data[kind]?.find(row => row.id === id)
+    const record = updateRecord(kind, id, row => ({
+      ...row, kind, updatedAt: Date.now(),
+      details: { ...(row.details || {}), archivedAt: Date.now() },
+    }))
+    if (!record) return
+    deleteRecordFromGoogle(existing).catch(() => {})
+    undoToast('Archived', before, existing ? [{ ...existing, kind }] : [])
+  }
+  const restoreItem = (kind, id) => {
+    const before = snapshot()
+    const record = updateRecord(kind, id, row => {
+      const details = { ...(row.details || {}) }
+      delete details.archivedAt
+      delete details.trashedAt
+      return { ...row, kind, updatedAt: Date.now(), details }
+    })
+    if (!record) return
+    mirrorToGoogle(record)
+    undoToast('Restored', before)
   }
   const removeItem = (kind, id) => {
-    const existing = data[kind].find(row => row.id === id)
-    setData(prev => ({ ...prev, [kind]: prev[kind].filter(row => row.id !== id) }))
-    setToast('Removed')
-    if (existing) deleteRecordFromGoogle(existing).catch(() => {})
+    const before = snapshot()
+    const existing = data[kind]?.find(row => row.id === id)
+    if (!existing) return
+    if (isTrashed(existing)) {
+      setData(prev => ({ ...prev, [kind]: prev[kind].filter(row => row.id !== id) }))
+      deleteRecordFromGoogle(existing).catch(() => {})
+      undoToast('Permanently deleted', before, [{ ...existing, kind, details: { ...(existing.details || {}), trashedAt: undefined } }])
+      return
+    }
+    const record = updateRecord(kind, id, row => ({
+      ...row, kind, updatedAt: Date.now(),
+      details: { ...(row.details || {}), trashedAt: Date.now() },
+    }))
+    deleteRecordFromGoogle(existing).catch(() => {})
+    undoToast('Moved to trash', before, [{ ...existing, kind }])
+    return record
   }
   const rescheduleItem = (item, kind, date) => {
     const record = { ...item, kind, date, updatedAt: Date.now() }
@@ -264,11 +321,87 @@ export function useWorkspace() {
   }
   const toggleTask = id => {
     const existing = data.tasks.find(t => t.id === id)
+    if (!existing) return
+    const before = snapshot()
+    const recurring = completeRecurringTask(existing, todayKey())
+    if (recurring) {
+      setData(prev => ({
+        ...prev,
+        tasks: prev.tasks.map(t => (t.id === id ? recurring : t)),
+      }))
+      mirrorToGoogle(recurring)
+      undoToast(`Done — next occurrence ${formatDate(recurring.date)}`, before, [{ ...existing, kind: 'tasks' }])
+      return
+    }
+    const record = { ...existing, kind: 'tasks', done: !existing.done, updatedAt: Date.now() }
     setData(prev => ({
       ...prev,
-      tasks: prev.tasks.map(t => (t.id === id ? { ...t, done: !t.done, updatedAt: Date.now() } : t)),
+      tasks: prev.tasks.map(t => (t.id === id ? record : t)),
     }))
-    if (existing) mirrorToGoogle({ ...existing, kind: 'tasks', done: !existing.done })
+    mirrorToGoogle(record)
+    undoToast(record.done ? 'Task completed' : 'Task reopened', before, [{ ...existing, kind: 'tasks' }])
+  }
+  const toggleTop3 = id => {
+    const existing = data.tasks.find(t => t.id === id)
+    if (!existing || !isActive(existing)) return
+    const today = todayKey()
+    const isTop = existing.details?.top3Date === today
+    if (!isTop) {
+      const count = data.tasks.filter(t => isActive(t) && !t.done && t.details?.top3Date === today).length
+      if (count >= 3) {
+        setToast('Top 3 is full — remove one priority first')
+        return
+      }
+    }
+    const before = snapshot()
+    const details = { ...(existing.details || {}) }
+    if (isTop) delete details.top3Date
+    else details.top3Date = today
+    const record = {
+      ...existing, kind: 'tasks', updatedAt: Date.now(), details,
+      date: isTop ? existing.date : today,
+    }
+    setData(prev => ({ ...prev, tasks: prev.tasks.map(t => (t.id === id ? record : t)) }))
+    mirrorToGoogle(record)
+    undoToast(isTop ? 'Removed from Top 3' : 'Added to Top 3', before, [{ ...existing, kind: 'tasks' }])
+  }
+  const rolloverOverdue = () => {
+    const today = todayKey()
+    const overdue = data.tasks.filter(t => isActive(t) && !t.done && t.date && t.date < today)
+    if (!overdue.length) {
+      setToast('No overdue tasks to roll over')
+      return
+    }
+    const before = snapshot()
+    const moved = overdue.map(task => {
+      const details = { ...(task.details || {}) }
+      if (Number(details.notificationAt) && Number(details.notificationAt) <= Date.now()) {
+        const notify = new Date()
+        notify.setHours(9, 0, 0, 0)
+        if (notify.getTime() <= Date.now()) delete details.notificationAt
+        else details.notificationAt = notify.getTime()
+      }
+      return { ...task, kind: 'tasks', date: today, updatedAt: Date.now(), details }
+    })
+    const movedById = new Map(moved.map(task => [task.id, task]))
+    setData(prev => ({
+      ...prev,
+      tasks: prev.tasks.map(task => movedById.get(task.id) || task),
+    }))
+    moved.forEach(mirrorToGoogle)
+    undoToast(`${moved.length} overdue task${moved.length === 1 ? '' : 's'} moved to today`, before, overdue.map(task => ({ ...task, kind: 'tasks' })))
+  }
+  const quickCapture = text => {
+    const parsed = parseQuickCapture(text)
+    if (!parsed.title) {
+      setToast('Write a task first')
+      return null
+    }
+    if (parsed.details.top3Date) {
+      const count = data.tasks.filter(t => isActive(t) && !t.done && t.details?.top3Date === parsed.details.top3Date).length
+      if (count >= 3) delete parsed.details.top3Date
+    }
+    return saveItem('tasks', parsed, null, { toastMessage: `Added “${parsed.title}”` })
   }
   /** Persist a Google event id from Settings "Sync all" without a toast. */
   const setGoogleEventId = (kind, id, googleEventId) =>
@@ -282,6 +415,7 @@ export function useWorkspace() {
   return {
     data, ready, sync, online, user, authReady, pendingCount, toast, setToast,
     signIn, signOut, mergeLocalToServer,
-    saveItem, removeItem, rescheduleItem, toggleTask, setGoogleEventId,
+    saveItem, removeItem, archiveItem, restoreItem, rescheduleItem, toggleTask,
+    toggleTop3, rolloverOverdue, quickCapture, setGoogleEventId,
   }
 }
