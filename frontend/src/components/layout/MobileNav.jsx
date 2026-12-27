@@ -1,6 +1,6 @@
 import { sections } from '../../lib/sections.js'
 
-const PRIMARY = ['Home', 'Tasks', 'Calendar', 'Notes']
+const PRIMARY = ['Home', 'Tasks', 'Calendar', 'Notes', 'Reminders']
 
 /** Bottom dock: primary pages only. Everything else lives in the + dial. */
 export default function MobileNav({ page, onNavigate }) {
