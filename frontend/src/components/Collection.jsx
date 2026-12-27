@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import {
-  Archive, CheckCircle2, Circle, Ellipsis, FileText, Plus, RotateCcw,
+  Archive, Check, CheckCircle2, Circle, Ellipsis, FileText, Pin, Plus, RotateCcw,
   Star, Tag, Trash2,
 } from 'lucide-react'
 import { motion } from 'motion/react'
@@ -11,6 +11,10 @@ import {
   formatEstimate, isActive, isArchived, isTrashed, recordTags,
   subtaskProgress, taskMatchesSmartList,
 } from '../lib/planning.js'
+import {
+  backlinksFor, derivedProgress, habitCheckIns, habitCompletionRate,
+  habitSchedule, habitStreak, isHabitDue, linkedNotes, recordStatus, studyMinutes,
+} from '../lib/growth.js'
 
 // Only these kinds carry money / progress. Older records may have stray
 // amount: 0 / progress: 0 fields from the modal — never display those.
@@ -19,7 +23,7 @@ const PROGRESS_KINDS = ['goals', 'courses', 'projects']
 
 export default function Collection({
   page, data, query, filter, setFilter, add, remove, archive, restore,
-  editItem, toggleTask, toggleTop3,
+  editItem, toggleTask, toggleTop3, toggleHabit, togglePin,
 }) {
   const kind = sections[page].kind
   const list = useMemo(() => data[kind] || [], [data, kind])
@@ -33,7 +37,12 @@ export default function Collection({
     if (page === 'Tasks') return taskMatchesSmartList(item, filter, today)
     if (filter === 'Archived') return isArchived(item) && !isTrashed(item)
     if (filter === 'Trash') return isTrashed(item)
-    return isActive(item)
+    if (!isActive(item)) return false
+    if (page === 'Habits' && filter === 'Today') return isHabitDue(item, today)
+    if (page === 'Notes' && filter === 'Pinned') return Boolean(item.details?.pinned)
+    if (['Goals', 'Projects', 'Learning'].includes(page) && filter === 'Active') return recordStatus(item, kind) !== 'Completed'
+    if (['Goals', 'Projects', 'Learning'].includes(page) && filter === 'Completed') return recordStatus(item, kind) === 'Completed'
+    return true
   }
   const filtered = list
     .filter(item => {
@@ -44,6 +53,11 @@ export default function Collection({
     .filter(matchesFilter)
     .filter(item => !tag || recordTags(item).includes(tag))
     .sort((a, b) => {
+      if (page === 'Notes') return Number(Boolean(b.details?.pinned)) - Number(Boolean(a.details?.pinned))
+      if (page === 'Habits') return Number(isHabitDue(b, today)) - Number(isHabitDue(a, today))
+      if (['Goals', 'Projects', 'Learning'].includes(page)) {
+        return String(a.date || '9999').localeCompare(String(b.date || '9999'))
+      }
       if (page !== 'Tasks') return 0
       const top = Number(b.details?.top3Date === today) - Number(a.details?.top3Date === today)
       if (top) return top
@@ -55,11 +69,53 @@ export default function Collection({
     })
   const filters = page === 'Tasks'
     ? ['Today', 'Top 3', 'Overdue', 'Open', 'All', 'Completed', 'Archived', 'Trash']
-    : ['All', 'Archived', 'Trash']
+    : page === 'Habits'
+      ? ['Today', 'All', 'Archived', 'Trash']
+      : page === 'Notes'
+        ? ['All', 'Pinned', 'Archived', 'Trash']
+        : ['Goals', 'Projects', 'Learning'].includes(page)
+          ? ['Active', 'Completed', 'All', 'Archived', 'Trash']
+          : ['All', 'Archived', 'Trash']
   const Icon = sections[page]?.icon || Tag
 
   const subtitleFor = item => {
     const subtasks = subtaskProgress(item)
+    if (page === 'Habits') {
+      const schedule = habitSchedule(item)
+      const streak = habitStreak(item, today)
+      return [
+        isHabitDue(item, today) ? 'Due today' : 'Not due today',
+        schedule.type === 'weekly' ? `${schedule.targetPerWeek}× per week` : `${schedule.days.length} days/week`,
+        `${streak} ${schedule.type === 'weekly' ? 'week' : 'day'} streak`,
+        `${habitCompletionRate(item, today)}% last 30 days`,
+      ].join(' · ')
+    }
+    if (['Goals', 'Projects', 'Learning'].includes(page)) {
+      const linkedTasks = item.details?.linkedTaskIds?.length || 0
+      const linkedProjects = item.details?.linkedProjectIds?.length || 0
+      const linkedNoteCount = item.details?.linkedNoteIds?.length || 0
+      return [
+        recordStatus(item, kind),
+        item.date ? `${page === 'Goals' ? 'target' : 'deadline'} ${formatDate(item.date)}` : '',
+        subtasks.total ? `${subtasks.done}/${subtasks.total} ${page === 'Goals' ? 'milestones' : page === 'Learning' ? 'lessons' : 'project tasks'}` : '',
+        page === 'Learning' && studyMinutes(item) ? `${studyMinutes(item)} study minutes` : '',
+        linkedTasks ? `${linkedTasks} linked task${linkedTasks === 1 ? '' : 's'}` : '',
+        linkedProjects ? `${linkedProjects} linked project${linkedProjects === 1 ? '' : 's'}` : '',
+        linkedNoteCount ? `${linkedNoteCount} linked note${linkedNoteCount === 1 ? '' : 's'}` : '',
+        item.category || '',
+      ].filter(Boolean).join(' · ') || item.description || 'Tap to add details'
+    }
+    if (page === 'Notes') {
+      const links = linkedNotes(item, data.notes || []).length
+      const backs = backlinksFor(item, data.notes || []).length
+      return [
+        item.details?.pinned ? 'Pinned' : '',
+        item.category ? `Folder: ${item.category}` : '',
+        links ? `${links} link${links === 1 ? '' : 's'}` : '',
+        backs ? `${backs} backlink${backs === 1 ? '' : 's'}` : '',
+        (item.description || '').replace(/[#>*`[\]-]/g, '').slice(0, 90),
+      ].filter(Boolean).join(' · ') || 'Tap to write'
+    }
     const parts = [
       item.date ? formatDate(item.date) : '',
       item.details?.time || '',
@@ -113,6 +169,14 @@ export default function Collection({
                     >
                       {item.done ? <CheckCircle2 size={20} /> : <Circle size={20} />}
                     </button>
+                  ) : page === 'Habits' && isActive(item) ? (
+                    <button
+                      className={`habit-check ${habitCheckIns(item).includes(today) ? 'done' : ''}`}
+                      aria-label={habitCheckIns(item).includes(today) ? `Remove today's check-in for ${item.title}` : `Check in ${item.title} today`}
+                      onClick={() => toggleHabit(item.id)}
+                    >
+                      {habitCheckIns(item).includes(today) ? <Check size={16} /> : <Circle size={20} />}
+                    </button>
                   ) : (
                     <span className="record-icon"><Icon size={17} /></span>
                   )}
@@ -125,12 +189,28 @@ export default function Collection({
                       {recordTags(item).map(value => <i key={value}>#{value}</i>)}
                     </span>
                   )}
+                  {page === 'Habits' && (
+                    <span className="habit-history" aria-label="Last seven days">
+                      {Array.from({ length: 7 }, (_, index) => {
+                        const date = new Date(`${today}T12:00:00`)
+                        date.setDate(date.getDate() - (6 - index))
+                        const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+                        return <i key={key} className={habitCheckIns(item).includes(key) ? 'done' : ''} title={key}/>
+                      })}
+                    </span>
+                  )}
+                  {['Goals', 'Projects', 'Learning'].includes(page) && (
+                    <span className="growth-progress">
+                      <span className="progress-track"><span style={{ width: `${derivedProgress(item)}%` }}/></span>
+                      <small>{derivedProgress(item)}%</small>
+                    </span>
+                  )}
                 </button>
                 {AMOUNT_KINDS.includes(kind) && item.amount !== undefined && (
                   <strong className="record-amount">{formatCurrency(item.amount)}</strong>
                 )}
-                {PROGRESS_KINDS.includes(kind) && item.progress !== undefined && (
-                  <span className="record-progress">{item.progress}%</span>
+                {PROGRESS_KINDS.includes(kind) && (
+                  <span className="record-progress">{derivedProgress(item)}%</span>
                 )}
                 <div className="record-actions">
                   {page === 'Tasks' && isActive(item) && !item.done && (
@@ -142,6 +222,14 @@ export default function Collection({
                     >
                       <Star size={15} fill={top3 ? 'currentColor' : 'none'} />
                     </button>
+                  )}
+                  {page === 'Notes' && isActive(item) && (
+                    <button
+                      className={item.details?.pinned ? 'top3-active' : ''}
+                      title={item.details?.pinned ? 'Unpin note' : 'Pin note'}
+                      aria-label={item.details?.pinned ? `Unpin ${item.title}` : `Pin ${item.title}`}
+                      onClick={() => togglePin(kind, item.id)}
+                    ><Pin size={15} fill={item.details?.pinned ? 'currentColor' : 'none'}/></button>
                   )}
                   {(archived || trashed) ? (
                     <button title="Restore" aria-label={`Restore ${item.title}`} onClick={() => restore(kind, item.id)}>

@@ -40,7 +40,7 @@ export default function SearchOverlay({ data, query, setQuery, onClose, onSelect
       .map(command => ({ ...command, entryType: 'command' }))
     const records = Object.entries(data)
       .flatMap(([kind, rows]) => rows.map(item => ({ ...item, kind, page: destinations[kind], entryType: 'record' })))
-      .filter(item => item.page && `${item.title} ${item.description || ''} ${item.category || ''} ${recordTags(item).join(' ')} ${(item.details?.subtasks || []).map(entry => entry.title).join(' ')}`
+      .filter(item => item.page && `${item.title} ${item.description || ''} ${item.category || ''} ${recordTags(item).join(' ')} ${item.details?.status || ''} ${(item.details?.subtasks || []).map(entry => entry.title).join(' ')}`
         .toLowerCase().includes(needle))
       .slice(0, 12)
     return needle ? [...records, ...commands] : commands

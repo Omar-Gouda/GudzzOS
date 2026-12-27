@@ -5,6 +5,7 @@ import {
 } from '../lib/db.js'
 import { emptyWorkspace, formatDate, initialData, makeId, todayKey } from '../lib/workspace.js'
 import { completeRecurringTask, isActive, isTrashed, parseQuickCapture } from '../lib/planning.js'
+import { appendProgressHistory, derivedProgress, toggleHabitCheckIn } from '../lib/growth.js'
 import { deleteRecordFromGoogle, recordGcalResult, syncRecordToGoogle, trySilentReconnect } from '../lib/googleCalendar.js'
 
 const apiBase = import.meta.env.VITE_API_URL || ''
@@ -237,9 +238,18 @@ export function useWorkspace() {
   }
   const saveItem = (kind, item, id, options = {}) => {
     const existing = id ? data[kind].find(row => row.id === id) : null
+    const details = { ...(item.details || {}) }
+    let progress = item.progress
+    if (['goals', 'projects', 'courses'].includes(kind)) {
+      progress = derivedProgress({ ...item, details })
+      if (!existing || derivedProgress(existing) !== progress) {
+        details.progressHistory = appendProgressHistory(existing || { details }, progress, todayKey())
+      }
+    }
+    const prepared = { ...item, details, ...(progress === undefined ? {} : { progress }) }
     const record = existing
-      ? { ...existing, ...item, kind, updatedAt: Date.now() }
-      : { ...item, kind, id: makeId(), createdAt: Date.now(), updatedAt: Date.now() }
+      ? { ...existing, ...prepared, kind, updatedAt: Date.now() }
+      : { ...prepared, kind, id: makeId(), createdAt: Date.now(), updatedAt: Date.now() }
     setData(prev => ({
       ...prev,
       [kind]: id
@@ -391,6 +401,39 @@ export function useWorkspace() {
     moved.forEach(mirrorToGoogle)
     undoToast(`${moved.length} overdue task${moved.length === 1 ? '' : 's'} moved to today`, before, overdue.map(task => ({ ...task, kind: 'tasks' })))
   }
+  const toggleHabit = (id, date = todayKey()) => {
+    const existing = data.habits.find(row => row.id === id)
+    if (!existing) return
+    const before = snapshot()
+    const record = toggleHabitCheckIn(existing, date)
+    setData(prev => ({ ...prev, habits: prev.habits.map(row => (row.id === id ? record : row)) }))
+    const done = record.details.checkIns.includes(date)
+    undoToast(done ? 'Habit checked in' : 'Habit check-in removed', before)
+  }
+  const togglePin = (kind, id) => {
+    const existing = data[kind]?.find(row => row.id === id)
+    if (!existing) return
+    const before = snapshot()
+    const record = updateRecord(kind, id, row => ({
+      ...row, kind, updatedAt: Date.now(),
+      details: { ...(row.details || {}), pinned: !row.details?.pinned },
+    }))
+    if (record) undoToast(record.details.pinned ? 'Pinned' : 'Unpinned', before)
+  }
+  const logStudy = (id, minutes) => {
+    const existing = data.courses.find(row => row.id === id)
+    const amount = Number(minutes || 0)
+    if (!existing || !amount) return
+    const before = snapshot()
+    const record = updateRecord('courses', id, row => ({
+      ...row, kind: 'courses', updatedAt: Date.now(),
+      details: {
+        ...(row.details || {}),
+        studySessions: [...(row.details?.studySessions || []), { date: todayKey(), minutes: amount }],
+      },
+    }))
+    if (record) undoToast(`Logged ${amount} study minutes`, before)
+  }
   const quickCapture = text => {
     const parsed = parseQuickCapture(text)
     if (!parsed.title) {
@@ -416,6 +459,6 @@ export function useWorkspace() {
     data, ready, sync, online, user, authReady, pendingCount, toast, setToast,
     signIn, signOut, mergeLocalToServer,
     saveItem, removeItem, archiveItem, restoreItem, rescheduleItem, toggleTask,
-    toggleTop3, rolloverOverdue, quickCapture, setGoogleEventId,
+    toggleTop3, rolloverOverdue, quickCapture, toggleHabit, togglePin, logStudy, setGoogleEventId,
   }
 }
