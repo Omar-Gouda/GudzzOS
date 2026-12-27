@@ -4,81 +4,72 @@
  * Loaded last so it can unify the older monochrome surfaces and the
  * hardcoded light-mode button colours without rewriting every component.
  * Surfaces stay fairly opaque (72-88%) so text remains readable over the
- * coloured background in both modes.
+ * original gray background in both modes.
  */
 
 .shell {
   color-scheme: light;
-  --bg: #eef3fb;
+  --bg: #f5f5f5;
   --surface: rgba(255, 255, 255, 0.72);
-  --text: #172033;
-  --muted: #526078;
-  --faint: #6d7d94;
-  --line: rgba(51, 65, 85, 0.16);
+  --text: #111111;
+  --muted: #666666;
+  --faint: #8a8a8a;
+  --line: rgba(0, 0, 0, 0.12);
   --soft: rgba(255, 255, 255, 0.48);
-  --black: #172033;
+  --black: #262626;
 
   --glass: rgba(255, 255, 255, 0.68);
   --glass-strong: rgba(255, 255, 255, 0.84);
   --glass-soft: rgba(255, 255, 255, 0.46);
   --glass-input: rgba(255, 255, 255, 0.78);
-  --glass-border: rgba(255, 255, 255, 0.72);
+  --glass-border: rgba(0, 0, 0, 0.09);
   --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.85);
-  --glass-shadow: 0 18px 45px rgba(51, 65, 85, 0.13);
-  --glass-shadow-soft: 0 10px 30px rgba(51, 65, 85, 0.1);
+  --glass-shadow: 0 18px 45px rgba(0, 0, 0, 0.12);
+  --glass-shadow-soft: 0 10px 30px rgba(0, 0, 0, 0.08);
 
-  --accent: #5b5bd6;
-  --accent-2: #8b5cf6;
-  --accent-soft: rgba(99, 102, 241, 0.13);
+  --accent: #262626;
+  --accent-2: #262626;
+  --accent-soft: rgba(0, 0, 0, 0.08);
   --accent-text: #ffffff;
-  --danger: #dc2626;
-  --danger-2: #be123c;
-  --success: #059669;
-  --warning: #d97706;
+  --danger: #713333;
+  --danger-2: #713333;
+  --success: #404040;
+  --warning: #737373;
 
   position: relative;
   isolation: isolate;
-  background:
-    radial-gradient(circle at 8% 4%, rgba(96, 165, 250, 0.38), transparent 34rem),
-    radial-gradient(circle at 92% 8%, rgba(192, 132, 252, 0.34), transparent 36rem),
-    radial-gradient(circle at 82% 92%, rgba(45, 212, 191, 0.28), transparent 34rem),
-    radial-gradient(circle at 12% 96%, rgba(251, 191, 36, 0.22), transparent 30rem),
-    linear-gradient(135deg, #eaf2ff 0%, #f5f1ff 48%, #ecfdf5 100%);
+  background: #f5f5f5;
   color: var(--text);
 }
 
 .shell.dark {
   color-scheme: dark;
-  --bg: #0a0f1f;
-  --surface: rgba(20, 28, 48, 0.72);
-  --text: #f4f7ff;
-  --muted: #b8c4da;
-  --faint: #96a6bf;
-  --line: rgba(203, 213, 225, 0.17);
-  --soft: rgba(148, 163, 184, 0.13);
-  --black: #f4f7ff;
+  --bg: #171717;
+  --surface: rgba(34, 34, 34, 0.72);
+  --text: #f5f5f5;
+  --muted: #a3a3a3;
+  --faint: #858585;
+  --line: rgba(255, 255, 255, 0.14);
+  --soft: rgba(255, 255, 255, 0.08);
+  --black: #eeeeee;
 
-  --glass: rgba(18, 26, 46, 0.66);
-  --glass-strong: rgba(20, 29, 52, 0.84);
-  --glass-soft: rgba(148, 163, 184, 0.12);
-  --glass-input: rgba(13, 20, 38, 0.78);
-  --glass-border: rgba(203, 213, 225, 0.2);
+  --glass: rgba(34, 34, 34, 0.66);
+  --glass-strong: rgba(34, 34, 34, 0.86);
+  --glass-soft: rgba(255, 255, 255, 0.08);
+  --glass-input: rgba(23, 23, 23, 0.8);
+  --glass-border: rgba(255, 255, 255, 0.14);
   --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.13);
   --glass-shadow: 0 22px 55px rgba(0, 0, 0, 0.38);
   --glass-shadow-soft: 0 14px 36px rgba(0, 0, 0, 0.3);
 
-  --accent: #6366f1;
-  --accent-2: #a855f7;
-  --accent-soft: rgba(129, 140, 248, 0.2);
-  --success: #34d399;
-  --warning: #fbbf24;
+  --accent: #eeeeee;
+  --accent-2: #eeeeee;
+  --accent-soft: rgba(255, 255, 255, 0.14);
+  --accent-text: #171717;
+  --success: #d4d4d4;
+  --warning: #a3a3a3;
 
-  background:
-    radial-gradient(circle at 8% 4%, rgba(37, 99, 235, 0.42), transparent 34rem),
-    radial-gradient(circle at 92% 8%, rgba(147, 51, 234, 0.38), transparent 36rem),
-    radial-gradient(circle at 82% 92%, rgba(13, 148, 136, 0.34), transparent 34rem),
-    radial-gradient(circle at 12% 96%, rgba(219, 39, 119, 0.2), transparent 30rem),
-    linear-gradient(135deg, #070b18 0%, #0d1328 48%, #071a20 100%);
+  background: #171717;
 }
 
 /* Keep page content above the decorative background layer. */
@@ -109,8 +100,8 @@
   background: var(--glass);
   border-color: var(--glass-border);
   box-shadow: var(--glass-highlight), var(--glass-shadow-soft);
-  backdrop-filter: blur(22px) saturate(165%);
-  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
 }
 
 .shell .topbar {
@@ -122,11 +113,11 @@
 .shell .finance-summary,
 .shell .calendar-view,
 .shell .large-empty {
-  background: linear-gradient(145deg, var(--glass-strong), var(--glass));
+  background: var(--glass);
   border: 1px solid var(--glass-border);
   box-shadow: var(--glass-highlight), var(--glass-shadow-soft);
-  backdrop-filter: blur(20px) saturate(155%);
-  -webkit-backdrop-filter: blur(20px) saturate(155%);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
 }
 
 .shell .record-card:hover {
@@ -144,22 +135,22 @@
   border: 1px solid var(--glass-border);
   color: var(--text);
   box-shadow: var(--glass-highlight), var(--glass-shadow);
-  backdrop-filter: blur(26px) saturate(165%);
-  -webkit-backdrop-filter: blur(26px) saturate(165%);
+  backdrop-filter: blur(26px);
+  -webkit-backdrop-filter: blur(26px);
 }
 
 .shell .modal-backdrop,
 .shell .confirmation-backdrop,
 .shell .search-overlay-backdrop {
-  background: rgba(15, 23, 42, 0.34);
-  backdrop-filter: blur(10px) saturate(130%);
-  -webkit-backdrop-filter: blur(10px) saturate(130%);
+  background: rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
 }
 
 .shell.dark .modal-backdrop,
 .shell.dark .confirmation-backdrop,
 .shell.dark .search-overlay-backdrop {
-  background: rgba(2, 6, 23, 0.58);
+  background: rgba(0, 0, 0, 0.58);
 }
 
 .shell .notice-box,
@@ -175,18 +166,16 @@
   background: var(--glass-soft);
   border-color: var(--glass-border);
   color: var(--muted);
-  backdrop-filter: blur(14px) saturate(145%);
-  -webkit-backdrop-filter: blur(14px) saturate(145%);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
 }
 
 .shell .finance-balance {
-  background: linear-gradient(145deg, var(--accent-soft), transparent 72%);
+  background: var(--glass-soft);
 }
 
 .shell .wallet-card {
-  background:
-    radial-gradient(circle at 92% 0%, var(--accent-soft), transparent 55%),
-    linear-gradient(145deg, var(--glass-strong), var(--glass));
+  background: var(--glass);
 }
 
 .shell .toast {
@@ -194,8 +183,8 @@
   border: 1px solid var(--glass-border);
   color: var(--text);
   box-shadow: var(--glass-highlight), var(--glass-shadow);
-  backdrop-filter: blur(22px) saturate(160%);
-  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
 }
 
 .shell .initial-loader {
@@ -209,7 +198,7 @@
 
 .shell .loader-track i,
 .shell .progress-track > span {
-  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  background: var(--accent);
 }
 
 .shell .progress-track {
@@ -219,16 +208,16 @@
 /* ---------- Buttons: one palette in light and dark ---------- */
 
 .shell .primary-btn {
-  background: linear-gradient(135deg, var(--accent), var(--accent-2));
-  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: var(--accent);
+  border: 1px solid var(--accent);
   color: var(--accent-text);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 10px 24px rgba(99, 102, 241, 0.32);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 10px 24px rgba(0, 0, 0, 0.18);
 }
 
 .shell .primary-btn:hover:not(:disabled) {
   opacity: 1;
-  filter: brightness(1.07);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 13px 30px rgba(99, 102, 241, 0.4);
+  opacity: 0.88;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 13px 30px rgba(0, 0, 0, 0.22);
 }
 
 .shell .secondary-btn,
@@ -243,9 +232,9 @@
   background: var(--glass-soft);
   border: 1px solid var(--glass-border);
   color: var(--text);
-  box-shadow: var(--glass-highlight), 0 6px 18px rgba(15, 23, 42, 0.07);
-  backdrop-filter: blur(16px) saturate(150%);
-  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  box-shadow: var(--glass-highlight), 0 6px 18px rgba(0, 0, 0, 0.07);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
 }
 
 .shell.dark .secondary-btn,
@@ -276,15 +265,15 @@
 }
 
 .shell .danger-btn {
-  background: linear-gradient(135deg, var(--danger), var(--danger-2));
+  background: var(--danger);
   border: 1px solid rgba(255, 255, 255, 0.26);
   color: #ffffff;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 10px 24px rgba(220, 38, 38, 0.28);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 10px 24px rgba(0, 0, 0, 0.2);
 }
 
 .shell .danger-btn:hover:not(:disabled) {
-  background: linear-gradient(135deg, var(--danger), var(--danger-2));
-  filter: brightness(1.07);
+  background: var(--danger);
+  opacity: 0.88;
 }
 
 .shell .primary-btn:disabled,
@@ -320,8 +309,8 @@
   border: 1px solid var(--glass-border);
   color: var(--muted);
   box-shadow: var(--glass-highlight);
-  backdrop-filter: blur(18px) saturate(155%);
-  -webkit-backdrop-filter: blur(18px) saturate(155%);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
 }
 
 .shell .filter-tabs button,
@@ -342,9 +331,9 @@
 .shell .dock-item.active,
 .shell .mobile-nav button.active,
 .shell .day-grid button.selected {
-  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  background: var(--accent);
   color: var(--accent-text);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32), 0 8px 20px rgba(99, 102, 241, 0.32);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 8px 20px rgba(0, 0, 0, 0.18);
 }
 
 .shell .dock-item,
@@ -381,8 +370,8 @@
   border: 1px solid var(--line);
   color: var(--text);
   box-shadow: var(--glass-highlight);
-  backdrop-filter: blur(14px) saturate(145%);
-  -webkit-backdrop-filter: blur(14px) saturate(145%);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
 }
 
 .shell input::placeholder,
@@ -474,7 +463,7 @@
 }
 
 .shell .expense-dot {
-  background: var(--danger);
+  background: var(--faint);
 }
 
 .shell .positive,
@@ -484,7 +473,7 @@
 
 .shell .negative,
 .shell.dark .negative {
-  color: var(--danger);
+  color: var(--muted);
 }
 
 .shell .comparison-change.neutral {
@@ -505,8 +494,8 @@
   border-radius: 10px !important;
   color: var(--text) !important;
   box-shadow: var(--glass-shadow-soft) !important;
-  backdrop-filter: blur(18px) saturate(155%);
-  -webkit-backdrop-filter: blur(18px) saturate(155%);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
 }
 
 .shell .recharts-tooltip-label,
@@ -523,17 +512,17 @@
   }
 
   .shell.dark {
-    --glass: rgba(20, 28, 48, 0.96);
-    --glass-strong: rgba(20, 29, 52, 0.98);
-    --glass-soft: rgba(30, 41, 59, 0.94);
-    --glass-input: #0d1426;
+    --glass: rgba(34, 34, 34, 0.96);
+    --glass-strong: rgba(34, 34, 34, 0.98);
+    --glass-soft: rgba(42, 42, 42, 0.94);
+    --glass-input: #171717;
   }
 }
 
 .shell .calendar-day.is-today .calendar-day-number {
-  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  background: var(--accent);
   color: var(--accent-text);
-  box-shadow: 0 6px 16px rgba(99, 102, 241, 0.34);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.2);
 }
 
 .shell .calendar-event.reminders {
