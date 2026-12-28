@@ -9,8 +9,8 @@ import CustomSelect from './ui/CustomSelect.jsx'
 import { parseTags, recordTags } from '../lib/planning.js'
 import { backlinksFor, linkedNotes } from '../lib/growth.js'
 import {
-  applyNoteFormat, insertNoteText, noteFolder, renderNoteHtml,
-  voiceLanguage, VOICE_LANGUAGES, VOICE_LANGUAGE_KEY,
+  createDictation, editorHtmlFromMarkdown, htmlToMarkdown, noteFolder,
+  renderNoteHtml, voiceLanguage, VOICE_LANGUAGES, VOICE_LANGUAGE_KEY,
 } from '../lib/notes.js'
 
 const TOOLS = [
@@ -48,7 +48,8 @@ export default function NoteReader({ note, folders = [], allNotes = [], initialF
   const [interim, setInterim] = useState('')
   const [voiceError, setVoiceError] = useState('')
   const bodyRef = useRef(null)
-  const recognitionRef = useRef(null)
+  const dictationRef = useRef(null)
+  const [editSession, setEditSession] = useState(0)
 
   const folderOptions = useMemo(() => {
     const names = [...new Set([...folders, draft.folder].filter(Boolean))]
@@ -57,7 +58,7 @@ export default function NoteReader({ note, folders = [], allNotes = [], initialF
   const links = note ? linkedNotes(note, allNotes) : []
   const backs = note ? backlinksFor(note, allNotes) : []
 
-  useEffect(() => () => { try { recognitionRef.current?.stop() } catch { /* already stopped */ } }, [])
+  useEffect(() => () => { dictationRef.current?.stop() }, [])
 
   const updateDraft = patch => setDraft(current => {
     const next = { ...current, ...patch }
@@ -65,35 +66,94 @@ export default function NoteReader({ note, folders = [], allNotes = [], initialF
     return next
   })
 
+  const syncBodyFromEditor = () => {
+    if (!bodyRef.current) return draft.body
+    const markdown = htmlToMarkdown(bodyRef.current.innerHTML)
+    updateDraft({ body: markdown })
+    return markdown
+  }
+
+  const exec = (command, value = null) => {
+    bodyRef.current?.focus()
+    document.execCommand(command, false, value)
+    syncBodyFromEditor()
+  }
+
   const applyFormat = action => {
-    const area = bodyRef.current
-    const start = area?.selectionStart ?? draft.body.length
-    const end = area?.selectionEnd ?? draft.body.length
-    const result = applyNoteFormat(draft.body, start, end, action)
-    updateDraft({ body: result.text })
-    requestAnimationFrame(() => {
-      bodyRef.current?.focus()
-      bodyRef.current?.setSelectionRange(result.start, result.end)
-    })
+    const commands = {
+      bold: () => exec('bold'),
+      italic: () => exec('italic'),
+      underline: () => exec('underline'),
+      strike: () => exec('strikeThrough'),
+      h1: () => exec('formatBlock', 'h1'),
+      h2: () => exec('formatBlock', 'h2'),
+      bullet: () => exec('insertUnorderedList'),
+      numbered: () => exec('insertOrderedList'),
+      quote: () => exec('formatBlock', 'blockquote'),
+      divider: () => exec('insertHorizontalRule'),
+      checklist: () => exec('insertHTML',
+        '<ul class="note-checklist"><li><span class="note-check-box" contenteditable="false"></span>To do</li></ul><p><br></p>'),
+      link: () => {
+        const url = window.prompt('Link address', 'https://')
+        if (url && /^https?:/i.test(url)) exec('createLink', url)
+      },
+    }
+    commands[action]?.()
+  }
+
+  // Markdown-style typing shortcuts that render styled immediately:
+  // "# " heading, "## " subheading, "- " bullet, "1. " numbered, "> " quote.
+  const handleEditorKeyDown = event => {
+    if ((event.ctrlKey || event.metaKey)) {
+      const key = event.key.toLowerCase()
+      if (['b', 'i', 'u'].includes(key)) {
+        event.preventDefault()
+        applyFormat({ b: 'bold', i: 'italic', u: 'underline' }[key])
+      }
+      return
+    }
+    if (event.key !== ' ') return
+    const selection = window.getSelection()
+    const node = selection?.anchorNode
+    const block = node?.nodeType === 3 ? node.parentElement : node
+    const text = block?.textContent || ''
+    const shortcuts = [
+      [/^#$/, () => exec('formatBlock', 'h1')],
+      [/^##$/, () => exec('formatBlock', 'h2')],
+      [/^-$/, () => exec('insertUnorderedList')],
+      [/^1\.$/, () => exec('insertOrderedList')],
+      [/^>$/, () => exec('formatBlock', 'blockquote')],
+    ]
+    const hit = shortcuts.find(([pattern]) => pattern.test(text.trim()))
+    if (!hit || selection.anchorOffset !== text.length) return
+    event.preventDefault()
+    const range = document.createRange()
+    range.selectNodeContents(block)
+    selection.removeAllRanges()
+    selection.addRange(range)
+    document.execCommand('delete')
+    hit[1]()
   }
 
   const insertDictated = text => {
-    const area = bodyRef.current
-    const start = area?.selectionStart ?? draft.body.length
-    const end = area?.selectionEnd ?? draft.body.length
-    setDraft(current => {
-      const result = insertNoteText(current.body, start, end, text)
-      const next = { ...current, body: result.text }
-      try { localStorage.setItem(draftKey, JSON.stringify(next)) } catch { /* ignore */ }
-      requestAnimationFrame(() => {
-        bodyRef.current?.focus()
-        bodyRef.current?.setSelectionRange(result.start, result.end)
-      })
-      return next
-    })
+    const clean = String(text || '').trim()
+    if (!clean || !bodyRef.current) return
+    bodyRef.current.focus()
+    const selection = window.getSelection()
+    if (!selection?.rangeCount || !bodyRef.current.contains(selection.anchorNode)) {
+      const range = document.createRange()
+      range.selectNodeContents(bodyRef.current)
+      range.collapse(false)
+      selection?.removeAllRanges()
+      selection?.addRange(range)
+    }
+    const before = selection.anchorNode?.textContent?.slice(0, selection.anchorOffset) || ''
+    const lead = before && !/[\s\n]$/.test(before) ? ' ' : ''
+    document.execCommand('insertText', false, `${lead}${clean} `)
+    syncBodyFromEditor()
   }
 
-  const stopVoice = () => { try { recognitionRef.current?.stop() } catch { /* ignore */ } }
+  const stopVoice = () => { dictationRef.current?.stop(); setListening(false); setInterim('') }
   const startVoice = () => {
     setVoiceError('')
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition
@@ -101,39 +161,23 @@ export default function NoteReader({ note, folders = [], allNotes = [], initialF
       setVoiceError('Voice input needs Chrome or Edge on this device.')
       return
     }
-    const recognition = new Recognition()
-    recognition.lang = lang
-    recognition.interimResults = true
-    recognition.continuous = true
-    recognition.onresult = event => {
-      let interimText = ''
-      for (let i = event.resultIndex; i < event.results.length; i += 1) {
-        const result = event.results[i]
-        if (result.isFinal) insertDictated(result[0].transcript)
-        else interimText += result[0].transcript
-      }
-      setInterim(interimText)
-    }
-    recognition.onerror = event => {
-      setListening(false)
-      setInterim('')
-      setVoiceError(event.error === 'not-allowed' || event.error === 'service-not-allowed'
-        ? 'Microphone permission was denied. Allow it in the browser to dictate.'
-        : 'Voice input stopped. Tap the mic to try again.')
-    }
-    recognition.onend = () => { setListening(false); setInterim('') }
-    recognitionRef.current = recognition
-    try {
-      recognition.start()
-      setListening(true)
-    } catch {
-      setVoiceError('Voice input could not start. Tap the mic to try again.')
-    }
+    // Desktop Chrome ends recognition on every pause; the controller
+    // auto-restarts until Omar taps stop, so dictation keeps going.
+    dictationRef.current = createDictation({
+      Recognition,
+      lang,
+      onFinal: insertDictated,
+      onInterim: setInterim,
+      onState: setListening,
+      onError: setVoiceError,
+    })
+    dictationRef.current.start()
   }
 
   const save = () => {
     stopVoice()
-    const firstLine = draft.body.split('\n').map(line => line.replace(/^#+\s*/, '').trim()).find(Boolean)
+    const body = mode === 'edit' ? syncBodyFromEditor() : draft.body
+    const firstLine = body.split('\n').map(line => line.replace(/^#+\s*/, '').trim()).find(Boolean)
     const title = draft.title.trim() || firstLine?.slice(0, 80) || 'Untitled note'
     const details = { ...(note?.details || {}), pinned: draft.pinned, folder: draft.folder || undefined }
     if (!draft.folder) delete details.folder
@@ -141,7 +185,7 @@ export default function NoteReader({ note, folders = [], allNotes = [], initialF
     if (tags.length) details.tags = tags
     else delete details.tags
     try { localStorage.removeItem(draftKey) } catch { /* ignore */ }
-    onSave({ title, description: draft.body, category: draft.folder, details }, note?.id)
+    onSave({ title, description: body, category: draft.folder, details }, note?.id)
     setMode('read')
   }
 
@@ -161,7 +205,7 @@ export default function NoteReader({ note, folders = [], allNotes = [], initialF
           </span>
           <span className="note-sheet-actions">
             {mode === 'read' && (
-              <button type="button" className="primary-btn note-edit-btn" onClick={() => setMode('edit')}>
+              <button type="button" className="primary-btn note-edit-btn" onClick={() => { setEditSession(session => session + 1); setMode('edit') }}>
                 <Pencil size={14} />Edit
               </button>
             )}
@@ -224,17 +268,34 @@ export default function NoteReader({ note, folders = [], allNotes = [], initialF
               </p>
             )}
             {voiceError && <p className="account-error" role="alert">{voiceError}</p>}
-            <textarea
-              ref={bodyRef} className="note-body-input" aria-label="Note text"
-              placeholder="Write your note… [[Link another note]]"
-              value={draft.body} maxLength={100000}
-              onChange={event => updateDraft({ body: event.target.value })}
-              onKeyDown={event => {
-                if (!(event.ctrlKey || event.metaKey)) return
-                const key = event.key.toLowerCase()
-                if (key === 'b') { event.preventDefault(); applyFormat('bold') }
-                else if (key === 'i') { event.preventDefault(); applyFormat('italic') }
-                else if (key === 'u') { event.preventDefault(); applyFormat('underline') }
+            <div
+              key={editSession}
+              ref={node => {
+                bodyRef.current = node
+                if (node && !node.dataset.ready) {
+                  node.innerHTML = editorHtmlFromMarkdown(draft.body)
+                  node.dataset.ready = '1'
+                }
+              }}
+              className="note-body-input note-rich-editor note-body"
+              role="textbox" aria-multiline="true" aria-label="Note text"
+              contentEditable suppressContentEditableWarning dir="auto"
+              data-placeholder="Write your note…"
+              onInput={syncBodyFromEditor}
+              onKeyDown={handleEditorKeyDown}
+              onPaste={event => {
+                event.preventDefault()
+                const text = event.clipboardData.getData('text/plain')
+                document.execCommand('insertText', false, text)
+                syncBodyFromEditor()
+              }}
+              onClick={event => {
+                const box = event.target.closest?.('.note-check-box')
+                if (!box) return
+                const item = box.closest('li')
+                item?.classList.toggle('done')
+                box.textContent = item?.classList.contains('done') ? '✓' : ''
+                syncBodyFromEditor()
               }}
             />
             <div className="note-editor-meta">

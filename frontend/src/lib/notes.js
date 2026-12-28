@@ -189,3 +189,240 @@ export function insertNoteText(text, start, end, insert) {
   const cursor = before.length + lead.length + clean.length
   return { text: next, start: cursor, end: cursor }
 }
+
+/* ---------- WYSIWYG editor: HTML <-> Markdown ---------- */
+
+const decodeEntities = text => String(text || '')
+  .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+  .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
+
+/** Tiny HTML tree parser for the editor's known tag set (no DOM needed). */
+function parseHtmlTree(html) {
+  const root = { tag: 'root', attrs: {}, children: [] }
+  const stack = [root]
+  const token = /<!--[\s\S]*?-->|<(\/?)([a-zA-Z][a-zA-Z0-9]*)((?:\s+[^<>]*?)?)(\/?)>|([^<]+)/g
+  let match
+  while ((match = token.exec(String(html || '')))) {
+    if (match[5] !== undefined) {
+      stack[stack.length - 1].children.push({ text: decodeEntities(match[5]) })
+      continue
+    }
+    const [, closing, rawTag, rawAttrs, selfClose] = match
+    if (!rawTag) continue
+    const tag = rawTag.toLowerCase()
+    if (closing) {
+      for (let i = stack.length - 1; i > 0; i -= 1) {
+        if (stack[i].tag === tag) { stack.length = i; break }
+      }
+      continue
+    }
+    const attrs = {}
+    for (const attr of String(rawAttrs || '').matchAll(/([a-zA-Z-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)) {
+      attrs[attr[1].toLowerCase()] = decodeEntities(attr[2] ?? attr[3] ?? attr[4] ?? '')
+    }
+    const node = { tag, attrs, children: [] }
+    stack[stack.length - 1].children.push(node)
+    if (!selfClose && !['br', 'hr', 'img', 'input'].includes(tag)) stack.push(node)
+  }
+  return root
+}
+
+const ALLOWED_TAGS = new Set(['p', 'div', 'br', 'h1', 'h2', 'h3', 'h4', 'strong', 'b', 'em', 'i', 'u', 's', 'strike', 'del', 'code', 'a', 'ul', 'ol', 'li', 'blockquote', 'hr', 'span'])
+
+/** Strip scripts, handlers and unknown tags/attrs from editor HTML. */
+export function sanitizeNoteHtml(html) {
+  const render = node => {
+    if (node.text !== undefined) return escapeHtml(node.text)
+    if (['script', 'style', 'iframe', 'object', 'embed', 'form'].includes(node.tag)) return ''
+    const inner = node.children.map(render).join('')
+    if (!ALLOWED_TAGS.has(node.tag)) return inner
+    if (node.tag === 'br') return '<br>'
+    if (node.tag === 'hr') return '<hr>'
+    let attrs = ''
+    if (node.tag === 'a' && /^https?:/i.test(node.attrs.href || '')) {
+      attrs = ` href="${escapeHtml(node.attrs.href)}" target="_blank" rel="noreferrer"`
+    }
+    if ((node.tag === 'ul' || node.tag === 'li' || node.tag === 'span') && node.attrs.class) {
+      const safe = node.attrs.class.split(/\s+/).filter(name =>
+        ['note-checklist', 'done', 'note-check-box', 'note-wiki-link'].includes(name)).join(' ')
+      if (safe) attrs += ` class="${safe}"`
+    }
+    if (node.tag === 'span' && (node.attrs.class || '').includes('note-check-box')) attrs += ' contenteditable="false"'
+    return `<${node.tag}${attrs}>${inner}</${node.tag}>`
+  }
+  return parseHtmlTree(html).children.map(render).join('')
+}
+
+/** Markdown -> HTML for the contentEditable editor (headings at editor scale). */
+export function editorHtmlFromMarkdown(markdown = '') {
+  const html = renderNoteHtml(markdown)
+    .replace(/<h5>/g, '<h4>').replace(/<\/h5>/g, '</h4>')
+    .replace(/<h4>/g, '<h3>').replace(/<\/h4>/g, '</h3>')
+    .replace(/<h3>/g, '<h2>').replace(/<\/h3>/g, '</h2>')
+    .replace(/<h2>/g, '<h1>').replace(/<\/h2>/g, '</h1>')
+    .replace(/class="note-check-box"/g, 'class="note-check-box" contenteditable="false"')
+  return html || '<p><br></p>'
+}
+
+function inlineMarkdown(node) {
+  if (node.text !== undefined) return node.text
+  if (['script', 'style'].includes(node.tag)) return ''
+  if (node.tag === 'br') return '\n'
+  if (node.tag === 'span' && (node.attrs.class || '').includes('note-check-box')) return ''
+  const inner = node.children.map(inlineMarkdown).join('')
+  if (!inner.trim() && !['strong', 'b', 'em', 'i', 'u', 's', 'strike', 'del', 'code'].includes(node.tag)) return inner
+  switch (node.tag) {
+    case 'strong': case 'b': return `**${inner}**`
+    case 'em': case 'i': return `*${inner}*`
+    case 'u': return `<u>${inner}</u>`
+    case 's': case 'strike': case 'del': return `~~${inner}~~`
+    case 'code': return `\`${inner}\``
+    case 'a': return /^https?:/i.test(node.attrs.href || '') ? `[${inner}](${node.attrs.href})` : inner
+    case 'span': return (node.attrs.class || '').includes('note-wiki-link') ? `[[${inner}]]` : inner
+    default: return inner
+  }
+}
+
+function blockMarkdown(node, listType = null) {
+  if (node.text !== undefined) return node.text.trim() ? [node.text.trim()] : []
+  if (['script', 'style'].includes(node.tag)) return []
+  const inline = () => node.children.map(inlineMarkdown).join('').trim()
+  switch (node.tag) {
+    case 'h1': return [`# ${inline()}`]
+    case 'h2': return [`## ${inline()}`]
+    case 'h3': return [`### ${inline()}`]
+    case 'h4': return [`#### ${inline()}`]
+    case 'hr': return ['---']
+    case 'blockquote': {
+      const inner = node.children.flatMap(child => blockMarkdown(child))
+      const text = inner.length ? inner.join('\n') : inline()
+      return [text.split('\n').map(line => `> ${line}`).join('\n')]
+    }
+    case 'ul': case 'ol': {
+      const checklist = (node.attrs.class || '').includes('note-checklist')
+      return node.children.filter(child => child.tag === 'li')
+        .flatMap((li, index) => blockMarkdown(li, checklist ? 'check' : node.tag === 'ol' ? `ol${index + 1}` : 'ul'))
+    }
+    case 'li': {
+      const done = (node.attrs.class || '').includes('done')
+      const prefix = listType === 'check' ? `- [${done ? 'x' : ' '}] `
+        : listType?.startsWith('ol') ? `${listType.slice(2)}. ` : '- '
+      return [`${prefix}${inline()}`]
+    }
+    case 'p': case 'div': {
+      const hasBlock = node.children.some(child =>
+        ['p', 'div', 'ul', 'ol', 'h1', 'h2', 'h3', 'h4', 'blockquote', 'hr'].includes(child.tag))
+      if (hasBlock) return node.children.flatMap(child => blockMarkdown(child))
+      const text = inline()
+      return text ? [text] : []
+    }
+    default: {
+      const text = inlineMarkdown(node).trim()
+      return text ? [text] : []
+    }
+  }
+}
+
+/** Editor HTML -> Markdown for storage in record.description. */
+export function htmlToMarkdown(html = '') {
+  const blocks = parseHtmlTree(sanitizeNoteHtml(html)).children
+    .flatMap(node => blockMarkdown(node)).filter(block => block.trim())
+  const isListLine = block => /^(- |\d+\. |> )/.test(block)
+  return blocks.reduce((out, block) => {
+    if (!out) return block
+    return out + (isListLine(block) && isListLine(out.split('\n').at(-1)) ? '\n' : '\n\n') + block
+  }, '').trim()
+}
+
+/* ---------- Resilient dictation (desktop Chrome ends sessions on pauses) ---------- */
+
+/**
+ * Dictation controller: auto-restarts recognition when the browser ends the
+ * session (pause / no-speech) until the user explicitly stops. Only
+ * permission denial or repeated network failures give up, with a message.
+ */
+export function createDictation({ Recognition, lang, onFinal, onInterim, onState, onError, setTimer = setTimeout, clearTimer = clearTimeout }) {
+  let recognition = null
+  let wanted = false
+  let restarts = 0
+  let networkFailures = 0
+  let timer = null
+
+  const scheduleRestart = () => {
+    if (!wanted || timer) return
+    restarts += 1
+    if (restarts > 60) {
+      wanted = false
+      onState?.(false)
+      onError?.('Voice input kept stopping. Tap the mic to try again.')
+      return
+    }
+    const delay = Math.min(250 * restarts, 2000)
+    timer = setTimer(() => { timer = null; if (wanted) launch() }, delay)
+  }
+
+  const launch = () => {
+    recognition = new Recognition()
+    recognition.lang = lang
+    recognition.interimResults = true
+    recognition.continuous = true
+    recognition.onresult = event => {
+      restarts = 0
+      networkFailures = 0
+      let interimText = ''
+      for (let i = event.resultIndex; i < event.results.length; i += 1) {
+        const result = event.results[i]
+        if (result.isFinal) onFinal?.(result[0].transcript)
+        else interimText += result[0].transcript
+      }
+      onInterim?.(interimText)
+    }
+    recognition.onerror = event => {
+      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+        wanted = false
+        onState?.(false)
+        onInterim?.('')
+        onError?.('Microphone permission was denied. Allow it in the browser to dictate.')
+      } else if (event.error === 'network') {
+        networkFailures += 1
+        if (networkFailures >= 5) {
+          wanted = false
+          onState?.(false)
+          onInterim?.('')
+          onError?.('Voice input lost its connection. Check your internet and tap the mic again.')
+        }
+        // otherwise onend will restart us
+      }
+      // 'no-speech' / 'aborted' / 'audio-capture' transients: onend restarts
+    }
+    recognition.onend = () => {
+      onInterim?.('')
+      if (wanted) scheduleRestart()
+      else onState?.(false)
+    }
+    try {
+      recognition.start()
+      onState?.(true)
+    } catch {
+      scheduleRestart()
+    }
+  }
+
+  return {
+    start() {
+      if (wanted) return
+      wanted = true
+      restarts = 0
+      networkFailures = 0
+      launch()
+    },
+    stop() {
+      wanted = false
+      if (timer) { clearTimer(timer); timer = null }
+      onInterim?.('')
+      onState?.(false)
+      try { recognition?.stop() } catch { /* already stopped */ }
+    },
+    get listening() { return wanted },
+  }
+}
