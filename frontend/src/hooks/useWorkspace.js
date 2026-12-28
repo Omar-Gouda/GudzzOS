@@ -550,10 +550,31 @@ export function useWorkspace() {
         : row),
     }))
 
+  // Note folders live on each note (category + details.folder); renaming or
+  // deleting a folder rewrites its notes, deleting keeps them unfiled.
+  const renameNoteFolder = (from, to) => {
+    const clean = String(to || '').trim()
+    if (!clean || clean === from) return
+    setData(prev => ({ ...prev, notes: prev.notes.map(row =>
+      String(row.details?.folder || row.category || '').trim().toLowerCase() === String(from).toLowerCase()
+        ? { ...row, category: clean, updatedAt: Date.now(), details: { ...(row.details || {}), folder: clean } }
+        : row) }))
+    setToast(`Folder renamed to ${clean}`)
+  }
+  const deleteNoteFolder = name => {
+    setData(prev => ({ ...prev, notes: prev.notes.map(row => {
+      if (String(row.details?.folder || row.category || '').trim().toLowerCase() !== String(name).toLowerCase()) return row
+      const details = { ...(row.details || {}) }
+      delete details.folder
+      return { ...row, category: '', updatedAt: Date.now(), details }
+    }) }))
+    setToast(`Folder deleted — its notes are now unfiled`)
+  }
+
   return {
     data, ready, sync, online, user, authReady, pendingCount, toast, setToast,
     signIn, signOut, mergeLocalToServer,
-    saveItem, removeItem, archiveItem, restoreItem, rescheduleItem, toggleTask,
+    saveItem, removeItem, archiveItem, restoreItem, rescheduleItem, toggleTask, renameNoteFolder, deleteNoteFolder,
     toggleTop3, rolloverOverdue, quickCapture, toggleHabit, togglePin, logStudy, importFinance, setGoogleEventId,
   }
 }
