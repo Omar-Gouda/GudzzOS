@@ -106,3 +106,63 @@ test('failed mirrors queue once and clear after success', () => {
   clearPendingMirror('tasks', 'a')
   assert.deepEqual(pendingMirrors(), [{ kind: 'reminders', id: 'b' }])
 })
+
+// --- Regression: PATCH merged date+dateTime -> 400 Invalid start time (2026-12-28) ---
+test('existing all-day event gaining a notify time updates via PUT with only dateTime', async () => {
+  const calls = []
+  stubBrowser({
+    gis: gisGranting('t'),
+    fetchImpl: async (url, options) => {
+      calls.push({ url, method: options.method, body: JSON.parse(options.body) })
+      return { ok: true, status: 200, json: async () => ({ id: 'evt-allday' }) }
+    },
+  })
+  const notifyAt = new Date('2026-12-29T08:00:00').getTime()
+  const id = await syncRecordToGoogle({
+    id: 't10', kind: 'tasks', title: 'Grant calls', date: '2026-12-29',
+    details: { googleEventId: 'evt-allday', notificationAt: notifyAt },
+  })
+  assert.equal(id, 'evt-allday')
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].method, 'PUT', 'full replace, not PATCH merge')
+  assert.ok(calls[0].body.start.dateTime && !('date' in calls[0].body.start))
+  assert.ok(calls[0].body.end.dateTime && !('date' in calls[0].body.end))
+})
+
+test('existing timed event losing its time updates via PUT with only date', async () => {
+  const calls = []
+  stubBrowser({
+    gis: gisGranting('t'),
+    fetchImpl: async (url, options) => {
+      calls.push({ method: options.method, body: JSON.parse(options.body) })
+      return { ok: true, status: 200, json: async () => ({ id: 'evt-timed' }) }
+    },
+  })
+  const id = await syncRecordToGoogle({
+    id: 't11', kind: 'tasks', title: 'Pay rent', date: '2026-12-31',
+    details: { googleEventId: 'evt-timed' },
+  })
+  assert.equal(id, 'evt-timed')
+  assert.equal(calls[0].method, 'PUT')
+  assert.deepEqual(calls[0].body.start, { date: '2026-12-31' })
+  assert.deepEqual(calls[0].body.end, { date: '2027-01-01' })
+  assert.equal(calls[0].body.recurrence, undefined, 'stale recurrence cleared by full replace')
+})
+
+test('PUT 404 (deleted in Google) recreates via POST and returns new id', async () => {
+  const calls = []
+  stubBrowser({
+    gis: gisGranting('t'),
+    fetchImpl: async (url, options) => {
+      calls.push(options.method)
+      if (options.method === 'PUT') return { ok: false, status: 404, clone: () => ({ json: async () => ({}) }) }
+      return { ok: true, status: 200, json: async () => ({ id: 'evt-new' }) }
+    },
+  })
+  const id = await syncRecordToGoogle({
+    id: 't12', kind: 'reminders', title: 'Call', date: '2026-12-29',
+    details: { googleEventId: 'evt-gone', time: '09:00' },
+  })
+  assert.equal(id, 'evt-new')
+  assert.deepEqual(calls, ['PUT', 'POST'])
+})
