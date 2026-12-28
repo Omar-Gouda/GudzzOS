@@ -228,7 +228,7 @@ export default function Collection({
                   )}
                 </div>
                 <button className="record-main" onClick={() => editItem(item)}>
-                  <b>{item.title}</b>
+                  <b title={item.title}>{item.title}</b>
                   <span>{subtitleFor(item)}</span>
                   {recordTags(item).length > 0 && (
                     <span className="record-tags">

@@ -791,3 +791,36 @@ button, input, select, textarea { font-size: 13px; }
   .finance-chart-card:has(> .finance-chart > .chart-empty) { min-height: 0; }
   .finance-chart:has(> .chart-empty) { height: auto; }
 }
+
+/* Card/row layout: text gets priority width, side column fixed (2026-12-28 audit) */
+.finance-row{display:grid;grid-template-columns:28px minmax(0,1fr) auto;grid-template-areas:"icon info side" "icon info actions";column-gap:10px;row-gap:4px;align-items:center}
+.finance-row-icon{grid-area:icon}
+.finance-row-info{grid-area:info;min-width:0}
+.finance-row-info b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.finance-row-info span{overflow-wrap:break-word}
+.finance-row-side{grid-area:side;display:flex;align-items:center;gap:8px;justify-content:flex-end;white-space:nowrap}
+.finance-row-side strong{font-size:13px;white-space:nowrap}
+.finance-row-actions{grid-area:actions;display:flex;gap:4px;justify-content:flex-end}
+.finance-list .section-title{display:flex;align-items:flex-start;gap:10px}
+.finance-list .section-title>div{min-width:0;flex:1}
+.finance-list .section-title h3{overflow-wrap:break-word}
+.finance-list .section-title .secondary-btn{flex:none;white-space:nowrap}
+.record-card{min-width:0}
+.record-main{min-width:0;flex:1}
+.record-main b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.record-main>span{white-space:normal;overflow-wrap:break-word}
+.record-amount,.record-progress,.record-actions,.record-leading{flex:none}
+.notes-collection .record-actions{margin-top:auto;padding-top:8px}
+.task-row,.habit-row,.event-row{min-width:0}
+.task-main,.habit-main,.event-info{min-width:0;flex:1}
+.task-main b,.habit-main b,.event-info b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.event-info span,.task-main small{overflow-wrap:break-word}
+.habit-streak,.event-date,.event-dot{flex:none;white-space:nowrap}
+.wallet-card-top span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right}
+.wallet-card-number{overflow-wrap:anywhere}
+@media(max-width:480px){
+  .finance-row{grid-template-columns:28px minmax(0,1fr) auto}
+  .record-actions button{min-width:34px;min-height:34px}
+}
+.finance-row-side{flex-direction:column;align-items:flex-end;gap:3px}
+.finance-list .section-title .secondary-btn{width:auto;height:auto;padding:7px 11px;overflow:visible}
