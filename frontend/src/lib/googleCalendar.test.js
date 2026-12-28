@@ -166,3 +166,39 @@ test('PUT 404 (deleted in Google) recreates via POST and returns new id', async 
   assert.equal(id, 'evt-new')
   assert.deepEqual(calls, ['PUT', 'POST'])
 })
+
+// --- Automatic sync diff: every mutation path captured (2026-12-28) ---
+import { mirrorDiff, mirrorableRecords } from './googleCalendar.js'
+
+const task = (id, patch = {}) => ({ id, kind: 'tasks', title: id, date: '2026-12-29', details: {}, ...patch })
+
+test('mirrorDiff captures create, edit, complete and reschedule as upserts', () => {
+  const before = { tasks: [task('a'), task('b')], events: [], reminders: [] }
+  const after = { tasks: [task('a', { date: '2026-12-30' }), task('b', { done: true }), task('c')], events: [], reminders: [] }
+  assert.deepEqual(mirrorDiff(before, after).upserts.map(r => r.id).sort(), ['a', 'b', 'c'])
+})
+
+test('mirrorDiff deletes on archive, trash, undating and permanent delete', () => {
+  const withEvent = id => task(id, { details: { googleEventId: `evt-${id}` } })
+  const before = { tasks: [withEvent('a'), withEvent('b'), withEvent('c'), withEvent('d')], events: [], reminders: [] }
+  const after = { tasks: [
+    task('a', { details: { googleEventId: 'evt-a', archivedAt: 1 } }),
+    task('b', { details: { googleEventId: 'evt-b', trashedAt: 1 } }),
+    task('c', { date: '', details: { googleEventId: 'evt-c' } }),
+  ], events: [], reminders: [] }
+  const { upserts, deletes } = mirrorDiff(before, after)
+  assert.deepEqual(upserts, [])
+  assert.deepEqual(deletes.map(d => d.googleEventId).sort(), ['evt-a', 'evt-b', 'evt-c', 'evt-d'])
+})
+
+test('mirrorDiff ignores googleEventId writeback, finance and undated records', () => {
+  const before = { tasks: [task('a')], expenses: [{ id: 'x', kind: 'expenses', date: '2026-12-29' }] }
+  const after = { tasks: [task('a', { details: { googleEventId: 'evt-a' } })], expenses: [{ id: 'x', kind: 'expenses', date: '2026-12-30', amount: 5 }] }
+  assert.deepEqual(mirrorDiff(before, after), { upserts: [], deletes: [] })
+  assert.deepEqual(mirrorableRecords({ tasks: [task('a'), task('b', { date: '' })], income: [{ id: 'i', date: '2026-12-29' }] }).map(r => r.id), ['a'])
+})
+
+test('mirrorDiff from empty mirrors everything existing (connect / restore / load)', () => {
+  const data = { tasks: [task('a')], reminders: [{ id: 'r', kind: 'reminders', title: 'R', details: { notificationAt: 123 } }] }
+  assert.deepEqual(mirrorDiff(null, data).upserts.map(r => r.id).sort(), ['a', 'r'])
+})
