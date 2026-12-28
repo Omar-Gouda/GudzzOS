@@ -55,35 +55,57 @@ function loadGis() {
     script.src = 'https://accounts.google.com/gsi/client'
     script.async = true
     script.onload = resolve
-    script.onerror = () => reject(new Error('Could not load Google sign-in'))
+    script.onerror = () => { gisPromise = null; reject(new Error('Could not load Google sign-in')) }
     document.head.appendChild(script)
   })
   return gisPromise
 }
 
+let tokenPromise = null
 /** Request an access token. interactive=true shows the Google consent popup. */
-export async function requestGcalToken({ interactive = false } = {}) {
+export async function requestGcalToken({ interactive = false, force = false, timeoutMs } = {}) {
   const { clientId } = getGcalConfig()
   if (!clientId) throw new Error('Add your Google OAuth Client ID first')
-  const existing = cachedToken()
+  const existing = force ? null : cachedToken()
   if (existing) return existing
-  await loadGis()
-  return new Promise((resolve, reject) => {
-    const client = window.google.accounts.oauth2.initTokenClient({
-      client_id: clientId,
-      scope: SCOPE,
-      callback: response => {
-        if (response.error) return reject(new Error(response.error))
-        localStorage.setItem(TOKEN_KEY, JSON.stringify({
-          accessToken: response.access_token,
-          expiresAt: Date.now() + (Number(response.expires_in || 3600) * 1000),
-        }))
-        resolve(response.access_token)
-      },
-      error_callback: error => reject(new Error(error?.type || 'Google sign-in was cancelled')),
+  if (tokenPromise && !interactive) return tokenPromise
+  const request = (async () => {
+    await loadGis()
+    return new Promise((resolve, reject) => {
+      // A blocked popup may never invoke either callback; without a timeout
+      // the mirror hangs forever and fails silently.
+      const timer = setTimeout(
+        () => reject(new Error('Google sign-in timed out — tap Connect in Settings to reconnect')),
+        timeoutMs ?? (interactive ? 120_000 : 15_000),
+      )
+      const settle = fn => value => { clearTimeout(timer); fn(value) }
+      const client = window.google.accounts.oauth2.initTokenClient({
+        client_id: clientId,
+        scope: SCOPE,
+        callback: response => {
+          if (response.error) return settle(reject)(new Error(
+            response.error === 'interaction_required' || response.error === 'access_denied'
+              ? 'Google Calendar needs reconnecting — tap Connect in Settings'
+              : response.error))
+          localStorage.setItem(TOKEN_KEY, JSON.stringify({
+            accessToken: response.access_token,
+            expiresAt: Date.now() + (Number(response.expires_in || 3600) * 1000),
+          }))
+          settle(resolve)(response.access_token)
+        },
+        error_callback: error => settle(reject)(new Error(
+          error?.type === 'popup_failed_to_open' || error?.type === 'popup_closed'
+            ? 'Google sign-in popup was blocked or closed — tap Connect in Settings to reconnect'
+            : error?.type || 'Google sign-in was cancelled')),
+      })
+      client.requestAccessToken({ prompt: interactive ? 'consent' : '' })
     })
-    client.requestAccessToken({ prompt: interactive ? 'consent' : '' })
-  })
+  })()
+  if (!interactive) {
+    tokenPromise = request
+    request.catch(() => {}).finally(() => { if (tokenPromise === request) tokenPromise = null })
+  }
+  return request
 }
 
 export function disconnectGcal() {
@@ -99,11 +121,18 @@ export function disconnectGcal() {
  * when set, else at the start (timed) / 09:00 on the day (all-day).
  */
 export function buildCalendarEvent(record) {
-  const time = record.details?.time || record.time || ''
-  const duration = Number(record.details?.durationMinutes || record.details?.estimateMinutes || 60)
+  const rawTime = record.details?.time || record.time || ''
+  const time = /^([01]\d|2[0-3]):[0-5]\d$/.test(rawTime) ? rawTime : ''
+  const notifyAt = Number(record.details?.notificationAt)
+  const hasNotify = Number.isFinite(notifyAt) && notifyAt > 0
+  const duration = Math.min(1440, Math.max(5, Number(record.details?.durationMinutes || record.details?.estimateMinutes || 60) || 60))
   let start, end, startMs
-  if (time) {
-    startMs = new Date(`${record.date}T${time}:00`).getTime()
+  if (time || hasNotify) {
+    const clock = time || '09:00'
+    startMs = new Date(`${record.date}T${clock}:00`).getTime()
+    // Popup must fire at notify time: Google only allows minutes >= 0 before
+    // start, so a notify time after the start moves the event to the notify time.
+    if (hasNotify && notifyAt > startMs) startMs = notifyAt
     start = { dateTime: new Date(startMs).toISOString() }
     end = { dateTime: new Date(startMs + duration * 60_000).toISOString() }
   } else {
@@ -114,14 +143,13 @@ export function buildCalendarEvent(record) {
     start = { date: record.date }
     end = { date: key(nextDay) }
   }
-  const notifyAt = Number(record.details?.notificationAt)
-  const minutes = Number.isFinite(notifyAt)
+  const minutes = hasNotify
     ? Math.min(40320, Math.max(0, Math.round((startMs - notifyAt) / 60_000)))
     : 0
   const label = { tasks: 'Task', events: 'Event', reminders: 'Reminder' }[record.kind] || 'Item'
   const frequency = { daily: 'DAILY', weekly: 'WEEKLY', monthly: 'MONTHLY', yearly: 'YEARLY' }[record.recurrence]
   return {
-    summary: `${record.done ? '✓ ' : ''}${record.title}`,
+    summary: `${record.done ? '✓ ' : ''}${record.title || 'Untitled'}`,
     description: [record.description, `— ${label} from GudzzOS`].filter(Boolean).join('\n\n'),
     start,
     end,
@@ -133,13 +161,20 @@ export function buildCalendarEvent(record) {
   }
 }
 
-async function calendarFetch(path, { method = 'GET', body } = {}) {
+async function calendarFetch(path, { method = 'GET', body } = {}, retried = false) {
   const token = await requestGcalToken()
   const response = await fetch(`https://www.googleapis.com/calendar/v3${path}`, {
     method,
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: body ? JSON.stringify(body) : undefined,
   })
+  if (response.status === 401 && !retried) {
+    // Token expired/revoked mid-flight: drop it, silently get a fresh one
+    // and retry once instead of failing the mirror outright.
+    localStorage.removeItem(TOKEN_KEY)
+    await requestGcalToken({ force: true })
+    return calendarFetch(path, { method, body }, true)
+  }
   if (response.status === 401) localStorage.removeItem(TOKEN_KEY)
   if (!response.ok && response.status !== 404 && response.status !== 410) {
     let detail = ''
@@ -164,12 +199,12 @@ export async function syncRecordToGoogle(record) {
     record = { ...record, date: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
   }
   if (!record.date || record.details?.archivedAt || record.details?.trashedAt) {
-    if (existingId) await calendarFetch(`/calendars/${calendar}/events/${existingId}`, { method: 'DELETE' })
+    if (existingId) await calendarFetch(`/calendars/${calendar}/events/${encodeURIComponent(existingId)}`, { method: 'DELETE' })
     return null
   }
   const body = buildCalendarEvent(record)
   if (existingId) {
-    const response = await calendarFetch(`/calendars/${calendar}/events/${existingId}`, { method: 'PATCH', body })
+    const response = await calendarFetch(`/calendars/${calendar}/events/${encodeURIComponent(existingId)}`, { method: 'PATCH', body })
     if (response.ok) return existingId
     // 404/410: event was deleted in Google; recreate below.
   }
@@ -183,12 +218,12 @@ export async function deleteRecordFromGoogle(record) {
   const existingId = record?.details?.googleEventId
   if (!config.enabled || !existingId) return
   const calendar = encodeURIComponent(config.calendarId || 'primary')
-  await calendarFetch(`/calendars/${calendar}/events/${existingId}`, { method: 'DELETE' })
+  await calendarFetch(`/calendars/${calendar}/events/${encodeURIComponent(existingId)}`, { method: 'DELETE' })
 }
 
 
 
-let silentAttempted = false
+let silentAttemptedAt = 0
 /**
  * Best-effort silent reconnect on app load: if sync is enabled but the
  * token expired, ask Google for a fresh one without a consent popup.
@@ -196,13 +231,36 @@ let silentAttempted = false
  * already granted; otherwise the user reconnects from Settings.
  */
 export async function trySilentReconnect() {
-  if (silentAttempted || !getGcalConfig().enabled || cachedToken()) return gcalConnected()
-  silentAttempted = true
+  if (!getGcalConfig().enabled || cachedToken()) return gcalConnected()
+  if (Date.now() - silentAttemptedAt < 60_000) return false
+  silentAttemptedAt = Date.now()
   try {
     await requestGcalToken()
     recordGcalResult(true, 'Reconnected to Google Calendar automatically')
     return true
-  } catch {
+  } catch (error) {
+    recordGcalResult(false, `Reconnect needed: ${error.message}`)
     return false
   }
+}
+
+// Failed mirrors are queued (record ids only) and retried after reconnect,
+// so a task saved while the token was expired is not lost forever.
+const PENDING_KEY = 'gudzzos-gcal-pending'
+export function queuePendingMirror(kind, id) {
+  try {
+    const pending = pendingMirrors()
+    if (!pending.some(entry => entry.kind === kind && entry.id === id)) {
+      localStorage.setItem(PENDING_KEY, JSON.stringify([...pending, { kind, id }]))
+    }
+  } catch { /* ignore */ }
+}
+export function pendingMirrors() {
+  try { return JSON.parse(localStorage.getItem(PENDING_KEY) || '[]') } catch { return [] }
+}
+export function clearPendingMirror(kind, id) {
+  try {
+    localStorage.setItem(PENDING_KEY, JSON.stringify(
+      pendingMirrors().filter(entry => !(entry.kind === kind && entry.id === id))))
+  } catch { /* ignore */ }
 }

@@ -6,7 +6,7 @@ import {
 import { emptyWorkspace, formatDate, initialData, makeId, todayKey } from '../lib/workspace.js'
 import { completeRecurringTask, isActive, isTrashed, parseQuickCapture } from '../lib/planning.js'
 import { appendProgressHistory, derivedProgress, toggleHabitCheckIn } from '../lib/growth.js'
-import { deleteRecordFromGoogle, recordGcalResult, syncRecordToGoogle, trySilentReconnect } from '../lib/googleCalendar.js'
+import { clearPendingMirror, deleteRecordFromGoogle, queuePendingMirror, recordGcalResult, syncRecordToGoogle, trySilentReconnect } from '../lib/googleCalendar.js'
 
 const apiBase = import.meta.env.VITE_API_URL || ''
 const SYNC_BATCH = 500
@@ -221,7 +221,7 @@ export function useWorkspace() {
   const mirrorToGoogle = record => {
     syncRecordToGoogle(record)
       .then(googleEventId => {
-        if (googleEventId !== undefined) recordGcalResult(true, `Mirrored “${record.title}” to Google Calendar`)
+        if (googleEventId !== undefined) { clearPendingMirror(record.kind, record.id); recordGcalResult(true, `Mirrored “${record.title}” to Google Calendar`) }
         if (googleEventId === undefined || googleEventId === record.details?.googleEventId) return
         setData(prev => ({
           ...prev,
@@ -232,6 +232,7 @@ export function useWorkspace() {
       })
       .catch(error => {
         // Local save already succeeded; surface the mirror failure instead of hiding it.
+        queuePendingMirror(record.kind, record.id)
         recordGcalResult(false, error.message)
         setToast(`Saved locally, but Google Calendar sync failed: ${error.message}`)
       })

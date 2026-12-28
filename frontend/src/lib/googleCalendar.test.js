@@ -39,3 +39,70 @@ test('recurring events mirror as a Google series; recurring tasks do not', () =>
   assert.equal(task.recurrence, undefined)
   assert.equal(new Date(task.end.dateTime) - new Date(task.start.dateTime), 30 * 60_000)
 })
+
+// --- Regression tests: token expiry / blocked popup / exact popup (2026-12-28) ---
+import {
+  clearPendingMirror, pendingMirrors, queuePendingMirror,
+  requestGcalToken, setGcalConfig, syncRecordToGoogle,
+} from './googleCalendar.js'
+
+function stubBrowser({ gis, fetchImpl }) {
+  const store = new Map()
+  globalThis.localStorage = {
+    getItem: k => store.get(k) ?? null,
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: k => store.delete(k),
+  }
+  globalThis.window = { google: gis ? { accounts: { oauth2: gis } } : undefined }
+  globalThis.fetch = fetchImpl
+  setGcalConfig({ clientId: 'test-client', enabled: true })
+  return store
+}
+const gisGranting = token => ({
+  initTokenClient: ({ callback }) => ({
+    requestAccessToken: () => callback({ access_token: token, expires_in: 3600 }),
+  }),
+})
+
+test('all-day task with notify time becomes timed so popup fires at notify, not midnight', () => {
+  const notifyAt = new Date('2026-12-29T08:00:00').getTime()
+  const event = buildCalendarEvent({
+    id: 't9', kind: 'tasks', title: 'Grant calls', date: '2026-12-29',
+    details: { notificationAt: notifyAt },
+  })
+  assert.ok(event.start.dateTime, 'timed start')
+  const popupAt = new Date(event.start.dateTime).getTime() - event.reminders.overrides[0].minutes * 60_000
+  assert.equal(popupAt, notifyAt)
+})
+
+test('401 from Google clears token, silently refreshes and retries once', async () => {
+  const calls = []
+  const store = stubBrowser({
+    gis: gisGranting('fresh-token'),
+    fetchImpl: async (url, options) => {
+      calls.push(options.headers.Authorization)
+      if (calls.length === 1) return { ok: false, status: 401, clone: () => ({ json: async () => ({}) }) }
+      return { ok: true, status: 200, json: async () => ({ id: 'evt1' }) }
+    },
+  })
+  store.set('gudzzos-gcal-token', JSON.stringify({ accessToken: 'stale', expiresAt: Date.now() + 600_000 }))
+  const id = await syncRecordToGoogle({ id: 't1', kind: 'tasks', title: 'X', date: '2026-12-29', details: { time: '10:00' } })
+  assert.equal(id, 'evt1')
+  assert.deepEqual(calls, ['Bearer stale', 'Bearer fresh-token'])
+})
+
+test('blocked Google popup rejects with reconnect guidance instead of hanging', async () => {
+  stubBrowser({
+    gis: { initTokenClient: () => ({ requestAccessToken: () => {} }) }, // never calls back
+    fetchImpl: async () => { throw new Error('unused') },
+  })
+  await assert.rejects(requestGcalToken({ timeoutMs: 30 }), /timed out.*Connect in Settings/)
+})
+
+test('failed mirrors queue once and clear after success', () => {
+  stubBrowser({ gis: gisGranting('t'), fetchImpl: async () => ({ ok: true, status: 200 }) })
+  queuePendingMirror('tasks', 'a'); queuePendingMirror('tasks', 'a'); queuePendingMirror('reminders', 'b')
+  assert.equal(pendingMirrors().length, 2)
+  clearPendingMirror('tasks', 'a')
+  assert.deepEqual(pendingMirrors(), [{ kind: 'reminders', id: 'b' }])
+})

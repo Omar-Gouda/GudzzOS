@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { CalendarSync } from 'lucide-react'
 import {
   GCAL_KINDS, disconnectGcal, gcalConnected, getGcalConfig, lastGcalResult,
-  requestGcalToken, setGcalConfig, syncRecordToGoogle, trySilentReconnect,
+  clearPendingMirror, pendingMirrors, requestGcalToken, setGcalConfig, syncRecordToGoogle, trySilentReconnect,
 } from '../lib/googleCalendar.js'
 
 /**
@@ -31,8 +31,9 @@ export default function GoogleCalendarSettings({ data, setToast, onGoogleEventId
       setGcalConfig({ clientId: clientId.trim(), enabled: true })
       await requestGcalToken({ interactive: true })
       setConfig(getGcalConfig())
-      setStatus('Connected. New dated tasks, events and reminders will mirror to Google Calendar.')
+      setStatus('Connected. Syncing dated tasks, events and reminders…')
       setToast('Google Calendar connected')
+      await syncAll()
     } catch (error) {
       setGcalConfig({ enabled: false })
       setConfig(getGcalConfig())
@@ -48,21 +49,22 @@ export default function GoogleCalendarSettings({ data, setToast, onGoogleEventId
 
   const syncAll = async () => {
     setBusy(true); setStatus('Syncing existing dated items…')
-    let synced = 0, failed = 0
+    let synced = 0, failed = 0, firstError = ''
     for (const kind of GCAL_KINDS) {
       for (const record of data[kind] || []) {
-        if (!record.date) continue
+        if ((!record.date && !record.details?.notificationAt) || record.details?.archivedAt || record.details?.trashedAt) continue
         try {
           const googleEventId = await syncRecordToGoogle({ ...record, kind })
           if (googleEventId !== undefined) {
             onGoogleEventId(kind, record.id, googleEventId)
+            clearPendingMirror(kind, record.id)
             synced += 1
           }
-        } catch { failed += 1 }
+        } catch (error) { failed += 1; firstError ||= error.message }
       }
     }
     setBusy(false)
-    setStatus(`Synced ${synced} item${synced === 1 ? '' : 's'} to Google Calendar${failed ? `, ${failed} failed (reconnect and retry)` : ''}.`)
+    setStatus(`Synced ${synced} item${synced === 1 ? '' : 's'} to Google Calendar${failed ? `, ${failed} failed: ${firstError}` : ''}.`)
   }
 
   return (
@@ -91,14 +93,14 @@ export default function GoogleCalendarSettings({ data, setToast, onGoogleEventId
       </p>
       <div className="settings-actions">
         {!connected
-          ? <button className="primary-btn" disabled={busy || !clientId.trim()} onClick={connect}>Connect Google Calendar</button>
+          ? <button className="primary-btn" disabled={busy || !clientId.trim()} onClick={connect}>{config.enabled ? 'Reconnect Google Calendar' : 'Connect Google Calendar'}</button>
           : <>
               <button className="primary-btn" disabled={busy} onClick={syncAll}>Sync existing items now</button>
               <button className="secondary-btn" disabled={busy} onClick={disconnect}>Disconnect</button>
             </>}
       </div>
       {config.enabled && !connected && (
-        <p className="settings-note">Sync is on. GudzzOS reconnects automatically when Google allows; if this stays, tap Connect once to resume mirroring.</p>
+        <p className="settings-note">Sync is on. GudzzOS reconnects automatically when Google allows; if this stays, tap Reconnect once to resume mirroring{pendingMirrors().length ? ` (${pendingMirrors().length} item${pendingMirrors().length === 1 ? '' : 's'} waiting to sync)` : ''}.</p>
       )}
       {status && <p className="settings-note" role="status">{status}</p>}
       {lastGcalResult() && (
