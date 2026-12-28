@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react'
 import {
-  Archive, Check, CheckCircle2, Circle, Ellipsis, FileText, Pin, Plus, RotateCcw,
+  Archive, Check, CheckCircle2, Circle, Ellipsis, FileText, Folder, FolderPlus, Pencil, Pin, Plus, RotateCcw,
   Star, Tag, Trash2,
 } from 'lucide-react'
 import { motion } from 'motion/react'
 import OverflowTabs from './ui/OverflowTabs.jsx'
 import CustomSelect from './ui/CustomSelect.jsx'
 import { countLabel, sections, singular } from '../lib/sections.js'
+import { folderCounts, noteExcerpt, NOTE_FOLDERS_KEY, notesInFolder } from '../lib/notes.js'
 import { formatCurrency } from '../lib/currency.js'
 import { formatDate, todayKey } from '../lib/workspace.js'
 import {
@@ -25,7 +26,7 @@ const PROGRESS_KINDS = ['goals', 'courses', 'projects']
 
 export default function Collection({
   page, data, query, filter, setFilter, add, remove, archive, restore,
-  editItem, toggleTask, toggleTop3, toggleHabit, togglePin,
+  editItem, toggleTask, toggleTop3, toggleHabit, togglePin, renameNoteFolder, deleteNoteFolder,
 }) {
   const kind = sections[page].kind
   const list = useMemo(() => data[kind] || [], [data, kind])
@@ -33,6 +34,15 @@ export default function Collection({
   const [tag, setTag] = useState('')
   const [sort, setSort] = useState(() => localStorage.getItem(`gudzzos-sort-${page}`) || 'smart')
   const [bulkMode, setBulkMode] = useState(false)
+  const [noteFolder, setNoteFolder] = useState('All')
+  const [storedFolders, setStoredFolders] = useState(() => {
+    try { return JSON.parse(localStorage.getItem(NOTE_FOLDERS_KEY) || '[]') } catch { return [] }
+  })
+  const [folderDraft, setFolderDraft] = useState(null) // { mode: 'new'|'rename', value }
+  const saveStoredFolders = next => {
+    setStoredFolders(next)
+    try { localStorage.setItem(NOTE_FOLDERS_KEY, JSON.stringify(next)) } catch { /* ignore */ }
+  }
   const [selected, setSelected] = useState(() => new Set())
   const tags = useMemo(
     () => [...new Set(list.filter(isActive).flatMap(recordTags))].sort(),
@@ -56,6 +66,8 @@ export default function Collection({
         .toLowerCase().includes(query.toLowerCase())
     })
     .filter(matchesFilter)
+    .filter(item => page !== 'Notes' || filter === 'Archived' || filter === 'Trash'
+      || notesInFolder([item], noteFolder).length > 0)
     .filter(item => !tag || recordTags(item).includes(tag))
     .sort((a, b) => {
       if (page === 'Notes') return Number(Boolean(b.details?.pinned)) - Number(Boolean(a.details?.pinned))
@@ -138,7 +150,7 @@ export default function Collection({
         item.category ? `Folder: ${item.category}` : '',
         links ? `${links} link${links === 1 ? '' : 's'}` : '',
         backs ? `${backs} backlink${backs === 1 ? '' : 's'}` : '',
-        (item.description || '').replace(/[#>*`[\]-]/g, '').slice(0, 90),
+        noteExcerpt(item, 140),
       ].filter(Boolean).join(' · ') || 'Tap to write'
     }
     const parts = [
@@ -185,6 +197,65 @@ export default function Collection({
         <button className="secondary-btn" disabled={!selected.size} onClick={bulkTrash}>Move selected to trash</button>
         <button className="secondary-btn" onClick={() => { setBulkMode(false); setSelected(new Set()) }}>Cancel</button>
       </div>}
+
+      {page === 'Notes' && filter !== 'Archived' && filter !== 'Trash' && (() => {
+        const activeNotes = list.filter(isActive)
+        const { counts, unfiled, total } = folderCounts(activeNotes, storedFolders)
+        const chip = (value, label, count) => (
+          <button key={value} type="button" className={noteFolder === value ? 'selected' : ''}
+            aria-pressed={noteFolder === value} onClick={() => setNoteFolder(value)}>
+            <Folder size={13} />{label}<span className="folder-count">{count}</span>
+          </button>
+        )
+        return (
+          <div className="note-folders" aria-label="Note folders">
+            {chip('All', 'All notes', total)}
+            {[...counts.entries()].map(([name, count]) => chip(name, name, count))}
+            {unfiled > 0 && chip('Unfiled', 'Unfiled', unfiled)}
+            <button type="button" className="note-folder-new" onClick={() => setFolderDraft({ mode: 'new', value: '' })}>
+              <FolderPlus size={13} />New folder
+            </button>
+            {noteFolder !== 'All' && noteFolder !== 'Unfiled' && (
+              <>
+                <button type="button" aria-label={`Rename folder ${noteFolder}`}
+                  onClick={() => setFolderDraft({ mode: 'rename', value: noteFolder })}>
+                  <Pencil size={13} />Rename
+                </button>
+                <button type="button" aria-label={`Delete folder ${noteFolder}`}
+                  onClick={() => {
+                    deleteNoteFolder?.(noteFolder)
+                    saveStoredFolders(storedFolders.filter(name => name.toLowerCase() !== noteFolder.toLowerCase()))
+                    setNoteFolder('All')
+                  }}>
+                  <Trash2 size={13} />Delete folder
+                </button>
+              </>
+            )}
+            {folderDraft && (
+              <form className="note-folder-form" onSubmit={event => {
+                event.preventDefault()
+                const name = folderDraft.value.trim()
+                if (!name) return
+                if (folderDraft.mode === 'rename') {
+                  renameNoteFolder?.(noteFolder, name)
+                  saveStoredFolders([...new Set(storedFolders.map(folder =>
+                    folder.toLowerCase() === noteFolder.toLowerCase() ? name : folder))])
+                  setNoteFolder(name)
+                } else {
+                  saveStoredFolders([...new Set([...storedFolders, name])])
+                  setNoteFolder(name)
+                }
+                setFolderDraft(null)
+              }}>
+                <input autoFocus aria-label="Folder name" placeholder="Folder name" maxLength={60}
+                  value={folderDraft.value} onChange={event => setFolderDraft({ ...folderDraft, value: event.target.value })} />
+                <button type="submit" className="secondary-btn">{folderDraft.mode === 'rename' ? 'Rename' : 'Create folder'}</button>
+                <button type="button" className="secondary-btn" onClick={() => setFolderDraft(null)}>Cancel</button>
+              </form>
+            )}
+          </div>
+        )
+      })()}
 
       {tags.length > 0 && (
         <div className="tag-filter" aria-label="Filter by tag">
@@ -307,7 +378,7 @@ export default function Collection({
           <b>{query || tag ? 'No matches found' : `Your ${page.toLowerCase()} space is ready.`}</b>
           <span>{query || tag ? 'Try a different search or tag.' : 'Add your first one and it will live here.'}</span>
           {!query && !tag && filter !== 'Archived' && filter !== 'Trash' && (
-            <button className="primary-btn" onClick={() => add(kind)}>
+            <button className="primary-btn" onClick={() => add(kind, page === 'Notes' && noteFolder !== 'All' && noteFolder !== 'Unfiled' ? { folder: noteFolder } : {})}>
               <Plus size={15} />Create {singular(page)}
             </button>
           )}

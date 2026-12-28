@@ -25,6 +25,8 @@ import CalendarView from './components/CalendarView.jsx'
 import SearchOverlay from './components/SearchOverlay.jsx'
 import SettingsPage from './pages/SettingsPage.jsx'
 import ItemModal from './components/ui/ItemModal.jsx'
+import NoteReader from './components/NoteReader.jsx'
+import { NOTE_FOLDERS_KEY, noteFolders } from './lib/notes.js'
 import ConfirmationDialog from './components/ui/ConfirmationDialog.jsx'
 import { InitialLoader, InlineLoader } from './components/ui/Loader.jsx'
 
@@ -54,6 +56,7 @@ export default function App() {
   const [dialIdle, setDialIdle] = useState(false)
   const [currency, setCurrencyState] = useState(getCurrency)
   const [username, setUsernameState] = useState(getUsername)
+  const [noteView, setNoteView] = useState(null) // { note|null, folder }
   const changeUsername = value => setUsernameState(saveUsername(value))
 
   useEffect(() => {
@@ -74,10 +77,14 @@ export default function App() {
     localStorage.setItem(`gudzzos-filter-${page}`, value)
   }
   const startAdd = (kind = config.kind, initialValues = {}) => {
+    if (kind === 'notes') { setNoteView({ note: null, folder: initialValues.folder || '' }); return }
     setEdit({ kind, initialValues })
     setModal(true)
   }
-  const startEdit = (kind, item) => { setEdit({ kind, item }); setModal(true) }
+  const startEdit = (kind, item) => {
+    if (kind === 'notes') { setNoteView({ note: item }); return }
+    setEdit({ kind, item }); setModal(true)
+  }
 
   // Keyboard shortcuts: Ctrl/Cmd+K search, Alt+N new task, Alt+E event,
   // Alt+H/T/C/F navigate. Plain N also creates a task when not typing.
@@ -266,6 +273,7 @@ export default function App() {
                   editItem={item => startEdit(config.kind, item)}
                   toggleTask={workspace.toggleTask} toggleTop3={workspace.toggleTop3}
                   toggleHabit={workspace.toggleHabit} togglePin={workspace.togglePin}
+                  renameNoteFolder={workspace.renameNoteFolder} deleteNoteFolder={workspace.deleteNoteFolder}
                 />
               )}
             </motion.div>
@@ -273,7 +281,7 @@ export default function App() {
         </div>
       </main>
 
-      {!modal && !searchOpen && (
+      {!modal && !searchOpen && !noteView && (
         <>
           {dialOpen && <button className="speed-dial-backdrop" aria-label="Close quick actions" onClick={() => setDialOpen(false)} />}
           <div className={`speed-dial ${dialOpen ? 'open' : ''} ${dialIdle && !dialOpen ? 'idle' : ''}`}>
@@ -361,6 +369,25 @@ export default function App() {
         )}
       </AnimatePresence>
 
+      <AnimatePresence>
+        {noteView && (
+          <NoteReader
+            key={noteView.note?.id || 'new-note'}
+            note={noteView.note ? (data.notes.find(row => row.id === noteView.note.id) || noteView.note) : null}
+            folders={noteFolders(data.notes, JSON.parse(localStorage.getItem(NOTE_FOLDERS_KEY) || '[]'))}
+            allNotes={data.notes}
+            initialFolder={noteView.folder || ''}
+            onClose={() => setNoteView(null)}
+            onOpenNote={linked => setNoteView({ note: linked })}
+            onDelete={item => setPendingDelete({ kind: 'notes', item })}
+            onSave={(fields, id) => {
+              const record = workspace.saveItem('notes', fields, id)
+              if (!id && record) setNoteView({ note: record })
+            }}
+          />
+        )}
+      </AnimatePresence>
+
       {pendingDelete && (
         <ConfirmationDialog
           title={isTrashed(pendingDelete.item) ? `Permanently delete “${pendingDelete.item.title}”?` : `Move “${pendingDelete.item.title}” to trash?`}
@@ -372,6 +399,7 @@ export default function App() {
             setPendingDelete(null)
             setModal(false)
             setEdit(null)
+            setNoteView(null)
           }}
         />
       )}

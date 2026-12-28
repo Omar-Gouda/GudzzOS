@@ -3,6 +3,7 @@
  * "Did you mean" suggestions across every record kind plus commands.
  * Pure helpers, unit-tested in search.test.js. No dependencies.
  */
+import { notePlainText } from './notes.js'
 
 export const SEARCH_DESTINATIONS = {
   tasks: 'Tasks', events: 'Calendar', notes: 'Notes', reminders: 'Reminders',
@@ -79,6 +80,7 @@ export function scoreText(query, text) {
 }
 
 const recordText = item => [
+  item.kind === 'notes' ? notePlainText(item.description) : '',
   item.title,
   item.description,
   item.category,

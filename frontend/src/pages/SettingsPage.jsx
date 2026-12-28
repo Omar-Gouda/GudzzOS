@@ -7,6 +7,7 @@ import CustomSelect from '../components/ui/CustomSelect.jsx'
 import { normalizeData, RECORD_KINDS, todayKey } from '../lib/workspace.js'
 import { writeData } from '../lib/db.js'
 import { cleanUsername, USERNAME_MAX } from '../lib/greeting.js'
+import { NOTE_FOLDERS_KEY } from '../lib/notes.js'
 
 export default function SettingsPage({
   dark, setDark, data, setToast, currency, onCurrencyChange, username = '', onUsernameChange,
@@ -19,7 +20,10 @@ export default function SettingsPage({
   const exportData = async () => {
     setBackupStatus('Preparing backup…')
     await new Promise(resolve => requestAnimationFrame(resolve))
-    const blob = new Blob([JSON.stringify({ ...data, settings: { username } }, null, 2)], { type: 'application/json' })
+    const noteFolders = (() => {
+      try { return JSON.parse(localStorage.getItem(NOTE_FOLDERS_KEY) || '[]') } catch { return [] }
+    })()
+    const blob = new Blob([JSON.stringify({ ...data, settings: { username, noteFolders } }, null, 2)], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
@@ -48,6 +52,9 @@ export default function SettingsPage({
         const { settings, ...records } = parsed
         await writeData(normalizeData(records))
         if (typeof settings?.username === 'string') onUsernameChange?.(settings.username)
+        if (Array.isArray(settings?.noteFolders)) {
+          try { localStorage.setItem(NOTE_FOLDERS_KEY, JSON.stringify(settings.noteFolders.filter(name => typeof name === 'string'))) } catch { /* ignore */ }
+        }
         setBackupStatus('Restore complete. Reloading…')
         location.reload()
       } catch {
