@@ -573,3 +573,124 @@ button, input, select, textarea { font-size: 13px; }
   .orbit-circle.inner { width: 176px; height: 176px; }
   .orbit-circle.outer { width: min(296px, 82vw); height: min(296px, 82vw); }
 }
+
+/* ---------- Spotlight search (macOS-style) ---------- */
+.spotlight-backdrop {
+  position: fixed; inset: 0; z-index: 90;
+  display: flex; justify-content: center; align-items: flex-start;
+  padding: 12vh 16px 24px;
+  background: rgba(0, 0, 0, 0.32);
+  backdrop-filter: blur(14px) saturate(1.1);
+  -webkit-backdrop-filter: blur(14px) saturate(1.1);
+  animation: spotlight-dim 0.18s ease;
+}
+.shell.dark .spotlight-backdrop { background: rgba(0, 0, 0, 0.55); }
+@keyframes spotlight-dim { from { opacity: 0; } }
+.spotlight {
+  width: min(640px, 100%);
+  max-height: min(72vh, 640px);
+  display: flex; flex-direction: column;
+  border-radius: 20px;
+  background: rgba(246, 246, 246, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  backdrop-filter: blur(34px) saturate(1.4);
+  -webkit-backdrop-filter: blur(34px) saturate(1.4);
+  color: #1b1b1b;
+  overflow: hidden;
+  animation: spotlight-in 0.22s cubic-bezier(0.2, 0.9, 0.25, 1.15);
+}
+.shell.dark .spotlight {
+  background: rgba(42, 42, 42, 0.96);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  color: #f2f2f2;
+}
+@keyframes spotlight-in {
+  from { opacity: 0; transform: translateY(-10px) scale(0.975); }
+}
+.spotlight-field {
+  display: flex; align-items: center; gap: 12px;
+  padding: 16px 18px;
+}
+.spotlight-field-icon { flex: none; opacity: 0.55; }
+.spotlight-input {
+  flex: 1; min-width: 0;
+  border: 0 !important; background: transparent !important; color: inherit;
+  box-shadow: none !important;
+  font: inherit; font-size: 21px; font-weight: 450; letter-spacing: -0.01em;
+  padding: 0;
+}
+.spotlight-input::placeholder { color: inherit; opacity: 0.42; }
+/* Omar: no bold border when the search input is selected. */
+.spotlight-input:focus,
+.spotlight-input:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+  border: 0 !important;
+}
+.spotlight-kbd {
+  flex: none; font: inherit; font-size: 11px; opacity: 0.55;
+  border: 1px solid rgba(127, 127, 127, 0.35); border-radius: 5px;
+  padding: 1px 6px;
+}
+.spotlight-clear {
+  flex: none; display: grid; place-items: center;
+  width: 26px; height: 26px; border: 0; border-radius: 50%;
+  background: rgba(127, 127, 127, 0.22); color: inherit; cursor: pointer;
+}
+.spotlight-results {
+  overflow-y: auto; overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch; touch-action: pan-y;
+  padding: 6px 8px 10px;
+  border-top: 1px solid rgba(127, 127, 127, 0.22);
+}
+.spotlight-group-label {
+  font-size: 11px; font-weight: 700; letter-spacing: 0.04em;
+  text-transform: uppercase; opacity: 0.5;
+  padding: 10px 12px 4px;
+}
+.spotlight-row {
+  display: flex; align-items: center; gap: 12px;
+  width: 100%; min-height: 48px; padding: 7px 12px;
+  border: 0; border-radius: 11px; background: transparent;
+  color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.spotlight-row.active { background: #2b2b2b; color: #fff; }
+.shell.dark .spotlight-row.active { background: #f0f0f0; color: #171717; }
+.spotlight-row-icon {
+  flex: none; display: grid; place-items: center;
+  width: 32px; height: 32px; border-radius: 8px;
+  background: rgba(127, 127, 127, 0.18);
+}
+.spotlight-row.active .spotlight-row-icon { background: rgba(127, 127, 127, 0.35); }
+.spotlight-row-text {
+  flex: 1; min-width: 0; display: grid; gap: 1px;
+}
+.spotlight-row-text b {
+  font-size: 14.5px; font-weight: 600;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.spotlight-row-text small {
+  font-size: 12px; opacity: 0.62;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.spotlight-enter { flex: none; opacity: 0.7; }
+.spotlight-empty {
+  padding: 26px 16px; text-align: center;
+  font-size: 14px; opacity: 0.6;
+}
+.spotlight-foot {
+  padding: 8px 16px; font-size: 11px; opacity: 0.5;
+  border-top: 1px solid rgba(127, 127, 127, 0.18);
+}
+@media (max-width: 760px) {
+  .spotlight-backdrop { padding: 8vh 12px 16px; }
+  .spotlight { max-height: 78dvh; border-radius: 18px; }
+  .spotlight-input { font-size: 18px; }
+  .spotlight-foot { display: none; }
+  .spotlight-kbd { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spotlight, .spotlight-backdrop { animation: none; }
+}
