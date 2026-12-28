@@ -251,12 +251,12 @@ export async function trySilentReconnect() {
 // Failed mirrors are queued (record ids only) and retried after reconnect,
 // so a task saved while the token was expired is not lost forever.
 const PENDING_KEY = 'gudzzos-gcal-pending'
-export function queuePendingMirror(kind, id) {
+export function queuePendingMirror(kind, id, googleEventId) {
   try {
-    const pending = pendingMirrors()
-    if (!pending.some(entry => entry.kind === kind && entry.id === id)) {
-      localStorage.setItem(PENDING_KEY, JSON.stringify([...pending, { kind, id }]))
-    }
+    const pending = pendingMirrors().filter(entry => !(entry.kind === kind && entry.id === id))
+    localStorage.setItem(PENDING_KEY, JSON.stringify([
+      ...pending, { kind, id, ...(googleEventId ? { googleEventId } : {}) },
+    ]))
   } catch { /* ignore */ }
 }
 export function pendingMirrors() {
@@ -267,4 +267,57 @@ export function clearPendingMirror(kind, id) {
     localStorage.setItem(PENDING_KEY, JSON.stringify(
       pendingMirrors().filter(entry => !(entry.kind === kind && entry.id === id))))
   } catch { /* ignore */ }
+}
+
+/** A record mirrors when it is a dated (or notify-timed) task/event/reminder
+ *  that is not archived/trashed. Finance and everything else never mirror. */
+export function isMirrorable(record) {
+  return Boolean(record && GCAL_KINDS.includes(record.kind)
+    && (record.date || Number(record.details?.notificationAt))
+    && !record.details?.archivedAt && !record.details?.trashedAt)
+}
+
+export function mirrorableRecords(data) {
+  return GCAL_KINDS.flatMap(kind => (data?.[kind] || []).map(row => ({ ...row, kind })))
+    .filter(isMirrorable)
+}
+
+function mirrorFingerprint(record) {
+  const details = { ...(record.details || {}) }
+  delete details.googleEventId
+  return JSON.stringify({ ...record, details })
+}
+
+/**
+ * Diff two workspace snapshots into the Google Calendar work they imply.
+ * This is the single capture point for automatic sync: every mutation path
+ * (create/edit/delete/complete/archive/trash/restore/reschedule/quick
+ * capture/rollover/import/server sync) changes `data`, so diffing `data`
+ * cannot be bypassed the way per-handler mirror calls could.
+ * Returns { upserts, deletes } — deletes carry the Google event id to remove.
+ * A change that only writes back googleEventId produces no work.
+ */
+export function mirrorDiff(previous, next) {
+  const upserts = []
+  const deletes = []
+  for (const kind of GCAL_KINDS) {
+    const before = new Map((previous?.[kind] || []).map(row => [row.id, row]))
+    const after = new Map((next?.[kind] || []).map(row => [row.id, row]))
+    for (const [id, row] of after) {
+      const record = { ...row, kind }
+      const old = before.get(id)
+      if (isMirrorable(record)) {
+        if (!old || mirrorFingerprint({ ...old, kind }) !== mirrorFingerprint(record)) upserts.push(record)
+      } else if (record.details?.googleEventId
+        && (!old || mirrorFingerprint({ ...old, kind }) !== mirrorFingerprint(record))) {
+        deletes.push({ kind, id, googleEventId: record.details.googleEventId, title: record.title })
+      }
+    }
+    for (const [id, row] of before) {
+      if (!after.has(id) && row.details?.googleEventId) {
+        deletes.push({ kind, id, googleEventId: row.details.googleEventId, title: row.title })
+      }
+    }
+  }
+  return { upserts, deletes }
 }

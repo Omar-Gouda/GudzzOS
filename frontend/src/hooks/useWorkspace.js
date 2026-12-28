@@ -6,7 +6,7 @@ import {
 import { emptyWorkspace, formatDate, initialData, makeId, todayKey } from '../lib/workspace.js'
 import { completeRecurringTask, isActive, isTrashed, parseQuickCapture } from '../lib/planning.js'
 import { appendProgressHistory, derivedProgress, toggleHabitCheckIn } from '../lib/growth.js'
-import { clearPendingMirror, deleteRecordFromGoogle, queuePendingMirror, recordGcalResult, syncRecordToGoogle, trySilentReconnect } from '../lib/googleCalendar.js'
+import { clearPendingMirror, deleteRecordFromGoogle, getGcalConfig, mirrorDiff, mirrorableRecords, pendingMirrors, queuePendingMirror, recordGcalResult, syncRecordToGoogle, trySilentReconnect } from '../lib/googleCalendar.js'
 
 const apiBase = import.meta.env.VITE_API_URL || ''
 const SYNC_BATCH = 500
@@ -215,28 +215,111 @@ export function useWorkspace() {
     await syncWithServer()
   }
 
-  // Record CRUD -------------------------------------------------------------
-  // Google Calendar mirror: fire-and-forget after local save; the returned
-  // event id is persisted quietly so later edits patch the same event.
-  const mirrorToGoogle = record => {
-    syncRecordToGoogle(record)
-      .then(googleEventId => {
-        if (googleEventId !== undefined) { clearPendingMirror(record.kind, record.id); recordGcalResult(true, `Mirrored “${record.title}” to Google Calendar`) }
-        if (googleEventId === undefined || googleEventId === record.details?.googleEventId) return
-        setData(prev => ({
-          ...prev,
-          [record.kind]: prev[record.kind].map(row => row.id === record.id
-            ? { ...row, details: { ...(row.details || {}), googleEventId: googleEventId || undefined } }
-            : row),
-        }))
-      })
-      .catch(error => {
-        // Local save already succeeded; surface the mirror failure instead of hiding it.
-        queuePendingMirror(record.kind, record.id)
-        recordGcalResult(false, error.message)
-        setToast(`Saved locally, but Google Calendar sync failed: ${error.message}`)
-      })
+  // Google Calendar automatic sync -----------------------------------------
+  // One capture point: every mutation changes `data`, so diffing `data`
+  // (mirrorDiff) catches create/edit/delete/complete/archive/trash/restore/
+  // reschedule/recurring-advance/quick-capture/rollover/import/server-sync
+  // with no per-handler mirror call to forget. Finance never mirrors.
+  const mirrorSnapshotRef = useRef(null)
+  const mirrorChainRef = useRef(Promise.resolve())
+  const runMirrorWork = (upserts, deletes, { quiet = false } = {}) => {
+    if (!getGcalConfig().enabled || (!upserts.length && !deletes.length)) return Promise.resolve()
+    mirrorChainRef.current = mirrorChainRef.current.catch(() => {}).then(async () => {
+      for (const record of upserts) {
+        try {
+          const googleEventId = await syncRecordToGoogle(record)
+          if (googleEventId === undefined) continue
+          clearPendingMirror(record.kind, record.id)
+          recordGcalResult(true, `Mirrored “${record.title}” to Google Calendar`)
+          if (googleEventId !== record.details?.googleEventId) {
+            setData(prev => ({
+              ...prev,
+              [record.kind]: prev[record.kind].map(row => row.id === record.id
+                ? { ...row, details: { ...(row.details || {}), googleEventId: googleEventId || undefined } }
+                : row),
+            }))
+          }
+        } catch (error) {
+          queuePendingMirror(record.kind, record.id, record.details?.googleEventId)
+          recordGcalResult(false, error.message)
+          if (!quiet) setToast(`Saved locally, but Google Calendar sync failed: ${error.message}`)
+        }
+      }
+      for (const entry of deletes) {
+        try {
+          await deleteRecordFromGoogle({ kind: entry.kind, id: entry.id, details: { googleEventId: entry.googleEventId } })
+          clearPendingMirror(entry.kind, entry.id)
+          recordGcalResult(true, `Removed “${entry.title || 'item'}” from Google Calendar`)
+        } catch (error) {
+          queuePendingMirror(entry.kind, entry.id, entry.googleEventId)
+          recordGcalResult(false, error.message)
+          if (!quiet) setToast(`Saved locally, but Google Calendar sync failed: ${error.message}`)
+        }
+      }
+    })
+    return mirrorChainRef.current
   }
+  const syncAllToGoogle = () => {
+    const current = latestDataRef.current || data
+    const deletes = ['tasks', 'events', 'reminders'].flatMap(kind =>
+      (current[kind] || [])
+        .filter(row => row.details?.googleEventId && (row.details.archivedAt || row.details.trashedAt || (!row.date && !row.details.notificationAt)))
+        .map(row => ({ kind, id: row.id, googleEventId: row.details.googleEventId, title: row.title })))
+    return runMirrorWork(mirrorableRecords(current), deletes, { quiet: true })
+  }
+  const retryPendingMirrors = () => {
+    const pending = pendingMirrors()
+    if (!pending.length || !getGcalConfig().enabled) return Promise.resolve()
+    const current = latestDataRef.current || data
+    const upserts = []
+    const deletes = []
+    for (const entry of pending) {
+      const row = (current[entry.kind] || []).find(item => item.id === entry.id)
+      const googleEventId = row?.details?.googleEventId || entry.googleEventId
+      if (row && (row.date || row.details?.notificationAt) && !row.details?.archivedAt && !row.details?.trashedAt) {
+        upserts.push({ ...row, kind: entry.kind })
+      } else if (googleEventId) {
+        deletes.push({ kind: entry.kind, id: entry.id, googleEventId, title: row?.title })
+      } else clearPendingMirror(entry.kind, entry.id)
+    }
+    return runMirrorWork(upserts, deletes, { quiet: true })
+  }
+
+  // Diff every data change once local data is loaded; the first run mirrors
+  // everything already existing (app load / backup restore reload).
+  useEffect(() => {
+    if (!ready) return
+    const { upserts, deletes } = mirrorDiff(mirrorSnapshotRef.current, data)
+    mirrorSnapshotRef.current = data
+    if (upserts.length || deletes.length) {
+      runMirrorWork(upserts, deletes, { quiet: upserts.length + deletes.length > 1 })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, ready])
+
+  // Automatic triggers: just connected, back online, window focus/visible,
+  // and a periodic retry while anything is waiting. No manual sync button.
+  useEffect(() => {
+    if (!ready) return undefined
+    const onConnected = () => { syncAllToGoogle() }
+    const onWake = () => { if (document.visibilityState === 'visible') retryPendingMirrors() }
+    addEventListener('gudzzos-gcal-connected', onConnected)
+    addEventListener('online', onWake)
+    addEventListener('focus', onWake)
+    document.addEventListener('visibilitychange', onWake)
+    const timer = setInterval(() => { if (pendingMirrors().length) retryPendingMirrors() }, 60_000)
+    retryPendingMirrors()
+    return () => {
+      removeEventListener('gudzzos-gcal-connected', onConnected)
+      removeEventListener('online', onWake)
+      removeEventListener('focus', onWake)
+      document.removeEventListener('visibilitychange', onWake)
+      clearInterval(timer)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready])
+
+  // Record CRUD -------------------------------------------------------------
   const saveItem = (kind, item, id, options = {}) => {
     const existing = id ? data[kind].find(row => row.id === id) : null
     const details = { ...(item.details || {}) }
@@ -258,17 +341,13 @@ export function useWorkspace() {
         : [record, ...prev[kind]],
     }))
     setToast(options.toastMessage || (id ? 'Changes saved' : 'Added to your space'))
-    mirrorToGoogle(record)
     return record
   }
   const snapshot = () => JSON.parse(JSON.stringify(latestDataRef.current || data))
-  const undoToast = (message, before, records = []) => setToast({
+  // Undo restores the snapshot; the data diff re-mirrors whatever changed.
+  const undoToast = (message, before) => setToast({
     message,
-    onUndo: () => {
-      setData(before)
-      records.forEach(record => mirrorToGoogle(record))
-      setToast('Undone')
-    },
+    onUndo: () => { setData(before); setToast('Undone') },
   })
   const updateRecord = (kind, id, updater) => {
     const existing = data[kind]?.find(row => row.id === id)
@@ -288,7 +367,6 @@ export function useWorkspace() {
       details: { ...(row.details || {}), archivedAt: Date.now() },
     }))
     if (!record) return
-    deleteRecordFromGoogle(existing).catch(() => {})
     undoToast('Archived', before, existing ? [{ ...existing, kind }] : [])
   }
   const restoreItem = (kind, id) => {
@@ -300,7 +378,6 @@ export function useWorkspace() {
       return { ...row, kind, updatedAt: Date.now(), details }
     })
     if (!record) return
-    mirrorToGoogle(record)
     undoToast('Restored', before)
   }
   const removeItem = (kind, id) => {
@@ -309,7 +386,6 @@ export function useWorkspace() {
     if (!existing) return
     if (isTrashed(existing)) {
       setData(prev => ({ ...prev, [kind]: prev[kind].filter(row => row.id !== id) }))
-      deleteRecordFromGoogle(existing).catch(() => {})
       undoToast('Permanently deleted', before, [{ ...existing, kind, details: { ...(existing.details || {}), trashedAt: undefined } }])
       return
     }
@@ -317,7 +393,6 @@ export function useWorkspace() {
       ...row, kind, updatedAt: Date.now(),
       details: { ...(row.details || {}), trashedAt: Date.now() },
     }))
-    deleteRecordFromGoogle(existing).catch(() => {})
     undoToast('Moved to trash', before, [{ ...existing, kind }])
     return record
   }
@@ -328,7 +403,6 @@ export function useWorkspace() {
       [kind]: prev[kind].map(row => (row.id === item.id ? record : row)),
     }))
     setToast(`Moved to ${formatDate(date)}`)
-    mirrorToGoogle(record)
   }
   const toggleTask = id => {
     const existing = data.tasks.find(t => t.id === id)
@@ -340,7 +414,6 @@ export function useWorkspace() {
         ...prev,
         tasks: prev.tasks.map(t => (t.id === id ? recurring : t)),
       }))
-      mirrorToGoogle(recurring)
       undoToast(`Done — next occurrence ${formatDate(recurring.date)}`, before, [{ ...existing, kind: 'tasks' }])
       return
     }
@@ -349,7 +422,6 @@ export function useWorkspace() {
       ...prev,
       tasks: prev.tasks.map(t => (t.id === id ? record : t)),
     }))
-    mirrorToGoogle(record)
     undoToast(record.done ? 'Task completed' : 'Task reopened', before, [{ ...existing, kind: 'tasks' }])
   }
   const toggleTop3 = id => {
@@ -373,7 +445,6 @@ export function useWorkspace() {
       date: isTop ? existing.date : today,
     }
     setData(prev => ({ ...prev, tasks: prev.tasks.map(t => (t.id === id ? record : t)) }))
-    mirrorToGoogle(record)
     undoToast(isTop ? 'Removed from Top 3' : 'Added to Top 3', before, [{ ...existing, kind: 'tasks' }])
   }
   const rolloverOverdue = () => {
@@ -399,7 +470,6 @@ export function useWorkspace() {
       ...prev,
       tasks: prev.tasks.map(task => movedById.get(task.id) || task),
     }))
-    moved.forEach(mirrorToGoogle)
     undoToast(`${moved.length} overdue task${moved.length === 1 ? '' : 's'} moved to today`, before, overdue.map(task => ({ ...task, kind: 'tasks' })))
   }
   const toggleHabit = (id, date = todayKey()) => {
@@ -471,7 +541,7 @@ export function useWorkspace() {
     }
     return saveItem('tasks', parsed, null, { toastMessage: `Added “${parsed.title}”` })
   }
-  /** Persist a Google event id from Settings "Sync all" without a toast. */
+  /** Persist a Google event id without a toast (legacy Settings path). */
   const setGoogleEventId = (kind, id, googleEventId) =>
     setData(prev => ({
       ...prev,

@@ -10,10 +10,11 @@ import { cleanUsername, USERNAME_MAX } from '../lib/greeting.js'
 
 export default function SettingsPage({
   dark, setDark, data, setToast, currency, onCurrencyChange, username = '', onUsernameChange,
-  user, authReady, online, sync, pendingCount, onSignIn, onSignOut, onMerge, onGoogleEventId,
+  user, authReady, online, sync, pendingCount, onSignIn, onSignOut, onMerge,
 }) {
   const [backupStatus, setBackupStatus] = useState('')
   const [nameDraft, setNameDraft] = useState(username)
+  const [editingName, setEditingName] = useState(!username)
 
   const exportData = async () => {
     setBackupStatus('Preparing backup…')
@@ -61,31 +62,41 @@ export default function SettingsPage({
 
   return (
     <div className="settings-layout">
-      <section className="card settings-card">
+      <section className="card settings-card" key={username}>
         <div className="settings-section-title">
           <span className="settings-icon"><UserRound size={17} /></span>
           <div><h3>Profile</h3><p>Your name appears in the greeting at the top.</p></div>
         </div>
-        <form
-          className="setting-line username-line"
-          onSubmit={e => {
-            e.preventDefault()
-            const name = cleanUsername(nameDraft)
-            setNameDraft(name)
-            onUsernameChange?.(name)
-            setToast(name ? `Saved — hello, ${name}` : 'Name cleared')
-          }}
-        >
-          <div><b>Your name</b><span>Shown as “Good evening, {nameDraft.trim() || '…'}”.</span></div>
-          <span className="username-controls">
-            <input
-              aria-label="Your name" value={nameDraft} maxLength={USERNAME_MAX}
-              placeholder="Your name" autoComplete="name"
-              onChange={e => setNameDraft(e.target.value)}
-            />
-            <button type="submit" className="secondary-btn">Save</button>
-          </span>
-        </form>
+        {username && !editingName ? (
+          <div className="setting-line username-line">
+            <div><b>Hello, {username}</b><span>Shown in the greeting at the top.</span></div>
+            <span className="username-controls">
+              <button type="button" className="secondary-btn" onClick={() => { setNameDraft(username); setEditingName(true) }}>Update</button>
+            </span>
+          </div>
+        ) : (
+          <form
+            className="setting-line username-line"
+            onSubmit={e => {
+              e.preventDefault()
+              const name = cleanUsername(nameDraft)
+              setNameDraft(name)
+              onUsernameChange?.(name)
+              setEditingName(!name)
+              setToast(name ? `Saved — hello, ${name}` : 'Name cleared')
+            }}
+          >
+            <div><b>Your name</b><span>Shown as “Good evening, {nameDraft.trim() || '…'}”.</span></div>
+            <span className="username-controls">
+              <input
+                aria-label="Your name" value={nameDraft} maxLength={USERNAME_MAX}
+                placeholder="Your name" autoComplete="name" autoFocus={Boolean(username)}
+                onChange={e => setNameDraft(e.target.value)}
+              />
+              <button type="submit" className="secondary-btn">Save</button>
+            </span>
+          </form>
+        )}
       </section>
 
       <section className="card settings-card">
@@ -143,7 +154,7 @@ export default function SettingsPage({
       </section>
 
       <NotificationsSettings user={user} />
-      <GoogleCalendarSettings data={data} setToast={setToast} onGoogleEventId={onGoogleEventId} />
+      <GoogleCalendarSettings setToast={setToast} />
       <ServerAccount
         user={user} authReady={authReady} online={online} sync={sync}
         pendingCount={pendingCount} onSignIn={onSignIn} onSignOut={onSignOut} onMerge={onMerge}

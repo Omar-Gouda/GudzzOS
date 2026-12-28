@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { CalendarSync } from 'lucide-react'
 import {
-  GCAL_KINDS, disconnectGcal, gcalConnected, getGcalConfig, lastGcalResult,
-  clearPendingMirror, pendingMirrors, requestGcalToken, setGcalConfig, syncRecordToGoogle, trySilentReconnect,
+  disconnectGcal, gcalConnected, getGcalConfig, lastGcalResult,
+  pendingMirrors, requestGcalToken, setGcalConfig, trySilentReconnect,
 } from '../lib/googleCalendar.js'
 
 /**
@@ -11,7 +11,7 @@ import {
  * deadline alert even when GudzzOS push cannot (laptop asleep, or the
  * frontend-only deployment). One-way: GudzzOS -> Google.
  */
-export default function GoogleCalendarSettings({ data, setToast, onGoogleEventId }) {
+export default function GoogleCalendarSettings({ setToast }) {
   const [config, setConfig] = useState(getGcalConfig)
   const [clientId, setClientId] = useState(config.clientId)
   const [status, setStatus] = useState('')
@@ -31,9 +31,11 @@ export default function GoogleCalendarSettings({ data, setToast, onGoogleEventId
       setGcalConfig({ clientId: clientId.trim(), enabled: true })
       await requestGcalToken({ interactive: true })
       setConfig(getGcalConfig())
-      setStatus('Connected. Syncing dated tasks, events and reminders…')
+      setStatus('Connected. Syncing automatically — existing items and every future change mirror on their own.')
       setToast('Google Calendar connected')
-      await syncAll()
+      // Workspace listens and mirrors everything existing; after that the
+      // data diff captures every update with no manual action.
+      dispatchEvent(new Event('gudzzos-gcal-connected'))
     } catch (error) {
       setGcalConfig({ enabled: false })
       setConfig(getGcalConfig())
@@ -45,26 +47,6 @@ export default function GoogleCalendarSettings({ data, setToast, onGoogleEventId
     disconnectGcal()
     setConfig(getGcalConfig())
     setStatus('Disconnected. Events already in Google Calendar stay there.')
-  }
-
-  const syncAll = async () => {
-    setBusy(true); setStatus('Syncing existing dated items…')
-    let synced = 0, failed = 0, firstError = ''
-    for (const kind of GCAL_KINDS) {
-      for (const record of data[kind] || []) {
-        if ((!record.date && !record.details?.notificationAt) || record.details?.archivedAt || record.details?.trashedAt) continue
-        try {
-          const googleEventId = await syncRecordToGoogle({ ...record, kind })
-          if (googleEventId !== undefined) {
-            onGoogleEventId(kind, record.id, googleEventId)
-            clearPendingMirror(kind, record.id)
-            synced += 1
-          }
-        } catch (error) { failed += 1; firstError ||= error.message }
-      }
-    }
-    setBusy(false)
-    setStatus(`Synced ${synced} item${synced === 1 ? '' : 's'} to Google Calendar${failed ? `, ${failed} failed: ${firstError}` : ''}.`)
   }
 
   return (
@@ -94,11 +76,11 @@ export default function GoogleCalendarSettings({ data, setToast, onGoogleEventId
       <div className="settings-actions">
         {!connected
           ? <button className="primary-btn" disabled={busy || !clientId.trim()} onClick={connect}>{config.enabled ? 'Reconnect Google Calendar' : 'Connect Google Calendar'}</button>
-          : <>
-              <button className="primary-btn" disabled={busy} onClick={syncAll}>Sync existing items now</button>
-              <button className="secondary-btn" disabled={busy} onClick={disconnect}>Disconnect</button>
-            </>}
+          : <button className="secondary-btn" disabled={busy} onClick={disconnect}>Disconnect</button>}
       </div>
+      {connected && (
+        <p className="settings-note">Syncing automatically — every create, edit, delete and reschedule mirrors to Google Calendar on its own{pendingMirrors().length ? ` (${pendingMirrors().length} item${pendingMirrors().length === 1 ? '' : 's'} waiting, retrying automatically)` : ''}.</p>
+      )}
       {config.enabled && !connected && (
         <p className="settings-note">Sync is on. GudzzOS reconnects automatically when Google allows; if this stays, tap Reconnect once to resume mirroring{pendingMirrors().length ? ` (${pendingMirrors().length} item${pendingMirrors().length === 1 ? '' : 's'} waiting to sync)` : ''}.</p>
       )}
