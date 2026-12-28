@@ -10,10 +10,12 @@ export default function CustomSelect({ value, options, onChange, ariaLabel, clas
   const [open, setOpen] = useState(false)
   const [menuStyle, setMenuStyle] = useState(null)
   const rootRef = useRef(null)
+  const menuRef = useRef(null)
   const selected = options.find(option => String(option.value) === String(value))
 
   useEffect(() => {
     if (!open) return undefined
+    menuRef.current?.querySelector('.selected')?.scrollIntoView({ block: 'center' })
     const close = event => {
       if (!rootRef.current?.contains(event.target)
         && !event.target.closest?.('.custom-select-menu')) setOpen(false)
@@ -50,7 +52,7 @@ export default function CustomSelect({ value, options, onChange, ariaLabel, clas
         <ChevronDown size={14} className={open ? 'open' : ''} />
       </button>
       {open && createPortal(
-        <span className="custom-select-menu" role="listbox" aria-label={ariaLabel} style={menuStyle || undefined}>
+        <div ref={menuRef} className="custom-select-menu" role="listbox" aria-label={ariaLabel} style={menuStyle || undefined}>
           {options.map(option => {
             const active = String(option.value) === String(value)
             return (
@@ -67,7 +69,7 @@ export default function CustomSelect({ value, options, onChange, ariaLabel, clas
               </button>
             )
           })}
-        </span>,
+        </div>,
         document.body,
       )}
     </span>

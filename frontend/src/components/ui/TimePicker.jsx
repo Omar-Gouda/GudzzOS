@@ -36,9 +36,9 @@ export default function TimePicker({ value = '', onChange, label = 'Choose time'
 
   useEffect(() => {
     if (!open) return undefined
-    const outside = event => { if (!root.current?.contains(event.target) && !popover.current?.contains(event.target)) setOpen(false) }
+    const outside = event => { if (!root.current?.contains(event.target) && !popover.current?.contains(event.target) && !event.target.closest?.('.custom-select-menu')) setOpen(false) }
     const escape = event => { if (event.key === 'Escape') { event.stopPropagation(); setOpen(false); trigger.current?.focus() } }
-    const reposition = () => placePopover()
+    const reposition = event => { if (!event.target?.closest?.('.custom-select-menu')) placePopover() }
     document.addEventListener('pointerdown', outside)
     document.addEventListener('keydown', escape)
     addEventListener('resize', reposition)
