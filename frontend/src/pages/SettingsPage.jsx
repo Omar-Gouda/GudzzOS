@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Activity, Clock3, Download, Sun, UserRound, Wallet } from 'lucide-react'
+import { Activity, ChevronDown, Clock3, Download, Sun, UserRound, Wallet } from 'lucide-react'
 import NotificationsSettings from '../components/NotificationsSettings.jsx'
 import GoogleCalendarSettings from '../components/GoogleCalendarSettings.jsx'
 import { CURRENCIES, getCurrency, setCurrency } from '../lib/currency.js'
@@ -170,6 +170,9 @@ function ServerAccount({ user, authReady, online, sync, pendingCount, onSignIn, 
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [syncBusy, setSyncBusy] = useState(false)
+  const [openOverride, setOpenOverride] = useState(null)
+  const open = openOverride ?? Boolean(user)
+  const setOpen = value => setOpenOverride(typeof value === 'function' ? value(open) : value)
 
   async function syncNow() {
     setSyncBusy(true); setError('')
@@ -183,13 +186,15 @@ function ServerAccount({ user, authReady, online, sync, pendingCount, onSignIn, 
 
   return (
     <section className="card settings-card">
-      <div className="settings-section-title">
+      <button type="button" className="settings-collapse-head" aria-expanded={open} onClick={() => setOpen(o => !o)}>
         <span className="settings-icon"><Activity size={17} /></span>
-        <div>
-          <h3>Self-hosted sync &amp; account</h3>
-          <p>PostgreSQL is authoritative when your GudzzOS API is available.</p>
-        </div>
-      </div>
+        <span className="settings-collapse-text">
+          <b>Self-hosted sync &amp; account</b>
+          <span>{user ? `Signed in as ${user.email}` : 'Optional — only if you run your own GudzzOS server.'}</span>
+        </span>
+        <ChevronDown size={16} className={open ? 'open' : ''} />
+      </button>
+      {open && (<>
       {!online ? (
         <div className="notice-box">
           <span className="notice-mark"><Clock3 size={16} /></span>
@@ -248,6 +253,7 @@ function ServerAccount({ user, authReady, online, sync, pendingCount, onSignIn, 
           </form>
         </>
       )}
+      </>)}
     </section>
   )
 }

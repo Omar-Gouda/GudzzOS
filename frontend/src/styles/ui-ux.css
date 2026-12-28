@@ -714,3 +714,45 @@ button, input, select, textarea { font-size: 13px; }
   .username-controls { width: 100%; }
   .username-controls input { flex: 1; width: auto; }
 }
+
+/* Settings disclosures: Google setup + self-hosted account stay folded away */
+.settings-status { margin: 14px 0 0; font-size: 12px; font-weight: 600; color: var(--text); }
+.disclosure-btn {
+  display: inline-flex; align-items: center; gap: 5px; min-height: 36px; padding: 0 10px;
+  border: 0; border-radius: 8px; background: transparent; color: var(--muted);
+  font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.disclosure-btn:hover { color: var(--text); background: var(--soft); }
+.disclosure-btn svg, .settings-collapse-head > svg { transition: transform .2s ease; flex: none; }
+.disclosure-btn svg.open, .settings-collapse-head > svg.open { transform: rotate(180deg); }
+.settings-disclosure { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.settings-collapse-head {
+  display: flex; align-items: center; gap: 11px; width: 100%; padding: 0;
+  border: 0; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer;
+}
+.settings-collapse-text { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.settings-collapse-text b { font-size: 13px; font-weight: 650; }
+.settings-collapse-text span { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Desktop spacing system (>=1024 only; phone layout untouched).
+   One content column, greeting aligned to it, 16px card rhythm. */
+@media (min-width: 1024px) {
+  .page-wrap { width: min(100%, 1120px); padding: 36px 40px 72px; margin-inline: auto; }
+  .topbar {
+    padding-left: max(96px, calc((100vw - 1120px) / 2 + 40px));
+    padding-right: max(40px, calc((100vw - 1120px) / 2 + 40px));
+  }
+  .page-heading { margin-bottom: 24px; }
+  .dashboard-grid { gap: 16px; }
+  .card { padding: 22px 24px; }
+  .focus-card { padding: 24px 26px 20px; }
+  .collection-list, .notes-collection { gap: 10px; }
+  .record-card { padding: 14px 16px; }
+  .collection-toolbar { margin-bottom: 16px; }
+  .finance-charts, .finance-records { gap: 16px; margin-top: 16px; }
+  .comparison-grid { gap: 12px; margin: 16px 0; }
+  .settings-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+  .settings-card { padding: 20px 22px; }
+  .settings-section-title { padding-bottom: 14px; }
+  .setting-line { min-height: 56px; }
+}
