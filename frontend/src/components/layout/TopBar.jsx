@@ -14,7 +14,7 @@ export default function TopBar({ username = '', sync, online, dark, onToggleDark
     <header className="topbar">
       <div className="topbar-greeting" title={greeting}>{greeting}</div>
       <div className="top-actions">
-        <span className={`top-sync ${online ? 'online' : 'offline'}`} title={sync}><i />{sync}</span>
+        <span className={`top-sync ${online ? 'online' : 'offline'}`} title={sync}><i /><span className="top-sync-text">{sync}</span></span>
         <button
           className="icon-btn search-action" aria-label="Search workspace"
           title="Search workspace · Ctrl+K" onClick={onSearch}
