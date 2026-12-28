@@ -204,7 +204,11 @@ export async function syncRecordToGoogle(record) {
   }
   const body = buildCalendarEvent(record)
   if (existingId) {
-    const response = await calendarFetch(`/calendars/${calendar}/events/${encodeURIComponent(existingId)}`, { method: 'PATCH', body })
+    // PUT (events.update, full replace), never PATCH: PATCH merges fields,
+    // so an all-day event gaining a notify time would keep start.date AND
+    // gain start.dateTime, which Google rejects (400 Invalid start time).
+    // Full replace also clears stale recurrence when it is removed.
+    const response = await calendarFetch(`/calendars/${calendar}/events/${encodeURIComponent(existingId)}`, { method: 'PUT', body })
     if (response.ok) return existingId
     // 404/410: event was deleted in Google; recreate below.
   }
