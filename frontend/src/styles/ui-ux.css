@@ -756,3 +756,38 @@ button, input, select, textarea { font-size: 13px; }
   .settings-section-title { padding-bottom: 14px; }
   .setting-line { min-height: 56px; }
 }
+
+/* Finance chart cards: fit content, no dead-space voids.
+   Donut + legend side by side on desktop, stacked tight on phone. */
+.pie-layout { display: grid; grid-template-columns: 168px minmax(0, 1fr); align-items: center; gap: 18px; }
+.pie-donut { position: relative; width: 168px; height: 168px; }
+.pie-total { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; pointer-events: none; }
+.pie-total span { font-size: 9px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.pie-total b { font-size: 14px; }
+.pie-legend { gap: 9px; }
+.pie-legend span { grid-template-columns: 8px minmax(0, 1fr) auto auto; font-size: 11px; }
+.pie-legend em { font-style: normal; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pie-legend small { color: var(--muted); font-variant-numeric: tabular-nums; }
+.pie-card .finance-chart { height: auto; }
+@media (max-width: 760px) {
+  .pie-layout { grid-template-columns: 140px minmax(0, 1fr); gap: 14px; }
+  .pie-donut { width: 140px; height: 140px; }
+  .pie-legend span { font-size: 10px; }
+}
+@media (min-width: 1024px) {
+  .finance-analytics-grid { gap: 16px; margin-bottom: 16px; align-items: start; }
+  .finance-chart-card, .finance-chart-card.pie-card { min-height: 0; padding: 20px 22px; }
+  .finance-chart { height: 196px; }
+  .pie-card .finance-chart, .finance-chart:has(> .chart-empty) { height: auto; }
+  .chart-empty { min-height: 96px; font-size: 11px; }
+  .budget-chart { gap: 14px; padding-top: 2px; }
+  .finance-insights { gap: 16px; align-items: start; }
+  .finance-insight-card .chart-empty { min-height: 72px; }
+  .comparison-card { padding: 16px 18px; }
+  .net-change-card { margin-bottom: 16px; padding: 16px 20px; }
+}
+@media (min-width: 1024px) { .finance-records { align-items: start; } }
+@media (max-width: 760px) {
+  .finance-chart-card:has(> .finance-chart > .chart-empty) { min-height: 0; }
+  .finance-chart:has(> .chart-empty) { height: auto; }
+}
