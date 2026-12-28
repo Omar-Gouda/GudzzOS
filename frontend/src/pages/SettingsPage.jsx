@@ -1,22 +1,24 @@
 import { useState } from 'react'
-import { Activity, Clock3, Download, Sun, Wallet } from 'lucide-react'
+import { Activity, Clock3, Download, Sun, UserRound, Wallet } from 'lucide-react'
 import NotificationsSettings from '../components/NotificationsSettings.jsx'
 import GoogleCalendarSettings from '../components/GoogleCalendarSettings.jsx'
 import { CURRENCIES, getCurrency, setCurrency } from '../lib/currency.js'
 import CustomSelect from '../components/ui/CustomSelect.jsx'
 import { normalizeData, RECORD_KINDS, todayKey } from '../lib/workspace.js'
 import { writeData } from '../lib/db.js'
+import { cleanUsername, USERNAME_MAX } from '../lib/greeting.js'
 
 export default function SettingsPage({
-  dark, setDark, data, setToast, currency, onCurrencyChange,
+  dark, setDark, data, setToast, currency, onCurrencyChange, username = '', onUsernameChange,
   user, authReady, online, sync, pendingCount, onSignIn, onSignOut, onMerge, onGoogleEventId,
 }) {
   const [backupStatus, setBackupStatus] = useState('')
+  const [nameDraft, setNameDraft] = useState(username)
 
   const exportData = async () => {
     setBackupStatus('Preparing backup…')
     await new Promise(resolve => requestAnimationFrame(resolve))
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+    const blob = new Blob([JSON.stringify({ ...data, settings: { username } }, null, 2)], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
@@ -42,7 +44,9 @@ export default function SettingsPage({
         for (const key of RECORD_KINDS) {
           if (parsed[key] !== undefined && !Array.isArray(parsed[key])) throw Error()
         }
-        await writeData(normalizeData(parsed))
+        const { settings, ...records } = parsed
+        await writeData(normalizeData(records))
+        if (typeof settings?.username === 'string') onUsernameChange?.(settings.username)
         setBackupStatus('Restore complete. Reloading…')
         location.reload()
       } catch {
@@ -57,6 +61,33 @@ export default function SettingsPage({
 
   return (
     <div className="settings-layout">
+      <section className="card settings-card">
+        <div className="settings-section-title">
+          <span className="settings-icon"><UserRound size={17} /></span>
+          <div><h3>Profile</h3><p>Your name appears in the greeting at the top.</p></div>
+        </div>
+        <form
+          className="setting-line username-line"
+          onSubmit={e => {
+            e.preventDefault()
+            const name = cleanUsername(nameDraft)
+            setNameDraft(name)
+            onUsernameChange?.(name)
+            setToast(name ? `Saved — hello, ${name}` : 'Name cleared')
+          }}
+        >
+          <div><b>Your name</b><span>Shown as “Good evening, {nameDraft.trim() || '…'}”.</span></div>
+          <span className="username-controls">
+            <input
+              aria-label="Your name" value={nameDraft} maxLength={USERNAME_MAX}
+              placeholder="Your name" autoComplete="name"
+              onChange={e => setNameDraft(e.target.value)}
+            />
+            <button type="submit" className="secondary-btn">Save</button>
+          </span>
+        </form>
+      </section>
+
       <section className="card settings-card">
         <div className="settings-section-title">
           <span className="settings-icon"><Sun size={17} /></span>

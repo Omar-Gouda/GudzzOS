@@ -1,12 +1,18 @@
+import { useEffect, useState } from 'react'
 import { Moon, Search, Sun } from 'lucide-react'
 import GudzzOSLogo from '../brand/GudzzOSLogo.jsx'
+import { greetingText } from '../../lib/greeting.js'
 
-export default function TopBar({ page, sync, online, dark, onToggleDark, onSearch }) {
+export default function TopBar({ username = '', sync, online, dark, onToggleDark, onSearch }) {
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 30_000)
+    return () => clearInterval(timer)
+  }, [])
+  const greeting = greetingText(now, username)
   return (
     <header className="topbar">
-      <div className="breadcrumb">
-        <span>Workspace</span><span className="crumb-slash">/</span><b>{page}</b>
-      </div>
+      <div className="topbar-greeting" title={greeting}>{greeting}</div>
       <div className="top-actions">
         <span className={`top-sync ${online ? 'online' : 'offline'}`} title={sync}><i />{sync}</span>
         <button

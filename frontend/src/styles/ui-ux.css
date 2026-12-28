@@ -694,3 +694,23 @@ button, input, select, textarea { font-size: 13px; }
 @media (prefers-reduced-motion: reduce) {
   .spotlight, .spotlight-backdrop { animation: none; }
 }
+
+/* Top-bar greeting (replaces Workspace / page breadcrumb) */
+.topbar-greeting {
+  min-width: 0; flex: 1 1 auto; margin-right: 12px;
+  font-size: 14px; font-weight: 650; letter-spacing: -.2px; color: var(--text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.top-actions { flex: none; }
+.username-controls { display: inline-flex; align-items: center; gap: 8px; }
+.username-controls input {
+  min-height: 38px; width: min(200px, 44vw); padding: 8px 12px; border-radius: 12px;
+  border: 1px solid var(--border, #ddd); background: var(--surface, #fff);
+  color: inherit; font: inherit; font-size: 13px; font-weight: 600;
+}
+@media (max-width: 760px) {
+  .topbar-greeting { font-size: 13px; margin-right: 8px; }
+  .username-line { flex-wrap: wrap; gap: 10px; }
+  .username-controls { width: 100%; }
+  .username-controls input { flex: 1; width: auto; }
+}
