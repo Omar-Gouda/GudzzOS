@@ -12,6 +12,7 @@ import './styles/ui-ux.css'
 import { useWorkspace } from './hooks/useWorkspace.js'
 import { sections, singular, subtitle } from './lib/sections.js'
 import { getCurrency } from './lib/currency.js'
+import { getUsername, setUsername as saveUsername } from './lib/greeting.js'
 import { todayKey } from './lib/workspace.js'
 import { monthSummary } from './lib/finance.js'
 import { activeWorkspace, isTrashed } from './lib/planning.js'
@@ -52,6 +53,8 @@ export default function App() {
   const [dialOpen, setDialOpen] = useState(false)
   const [dialIdle, setDialIdle] = useState(false)
   const [currency, setCurrencyState] = useState(getCurrency)
+  const [username, setUsernameState] = useState(getUsername)
+  const changeUsername = value => setUsernameState(saveUsername(value))
 
   useEffect(() => {
     localStorage.setItem('gudzzos-dark', dark ? '1' : '0')
@@ -190,7 +193,7 @@ export default function App() {
       <SideDock page={page} onNavigate={navigate} taskCount={allTasks.filter(t => !t.done).length} />
       <main className="main">
         <TopBar
-          page={page} sync={workspace.sync} online={workspace.online} dark={dark}
+          username={username} sync={workspace.sync} online={workspace.online} dark={dark}
           onToggleDark={() => setDark(!dark)} onSearch={() => setSearchOpen(true)}
         />
         <div className="page-wrap">
@@ -249,6 +252,7 @@ export default function App() {
                 <SettingsPage
                   dark={dark} setDark={setDark} data={data} setToast={workspace.setToast}
                   currency={currency} onCurrencyChange={setCurrencyState}
+                  username={username} onUsernameChange={changeUsername}
                   user={workspace.user} authReady={workspace.authReady} online={workspace.online}
                   sync={workspace.sync} pendingCount={workspace.pendingCount}
                   onSignIn={workspace.signIn} onSignOut={workspace.signOut}
