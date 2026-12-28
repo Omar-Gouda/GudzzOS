@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { CalendarSync } from 'lucide-react'
+import { CalendarSync, ChevronDown } from 'lucide-react'
 import {
   disconnectGcal, gcalConnected, getGcalConfig, lastGcalResult,
   pendingMirrors, requestGcalToken, setGcalConfig, trySilentReconnect,
@@ -17,6 +17,7 @@ export default function GoogleCalendarSettings({ setToast }) {
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
   const [, setTick] = useState(0)
+  const [setupOpen, setSetupOpen] = useState(!config.clientId)
   const connected = gcalConnected()
   useEffect(() => { trySilentReconnect().then(() => setTick(t => t + 1)) }, [])
 
@@ -31,7 +32,7 @@ export default function GoogleCalendarSettings({ setToast }) {
       setGcalConfig({ clientId: clientId.trim(), enabled: true })
       await requestGcalToken({ interactive: true })
       setConfig(getGcalConfig())
-      setStatus('Connected. Syncing automatically — existing items and every future change mirror on their own.')
+      setStatus('Connected — everything syncs automatically.')
       setToast('Google Calendar connected')
       // Workspace listens and mirrors everything existing; after that the
       // data diff captures every update with no manual action.
@@ -39,7 +40,7 @@ export default function GoogleCalendarSettings({ setToast }) {
     } catch (error) {
       setGcalConfig({ enabled: false })
       setConfig(getGcalConfig())
-      setStatus(`Could not connect: ${error.message}. Check the Client ID and that this site's origin is authorized in Google Cloud Console.`)
+      setStatus(`Could not connect: ${error.message}`); setSetupOpen(true)
     } finally { setBusy(false) }
   }
 
@@ -49,47 +50,52 @@ export default function GoogleCalendarSettings({ setToast }) {
     setStatus('Disconnected. Events already in Google Calendar stay there.')
   }
 
+  const waiting = pendingMirrors().length
+  const last = lastGcalResult()
   return (
     <section className="card settings-card">
       <div className="settings-section-title">
         <span className="settings-icon"><CalendarSync size={17} /></span>
         <div>
-          <h3>Google Calendar reminders</h3>
-          <p>Dated tasks, events and reminders mirror to your Google Calendar with a popup reminder, so Google alerts you even when GudzzOS push can't.</p>
+          <h3>Google Calendar</h3>
+          <p>Your dated tasks and reminders appear in Google Calendar with a popup.</p>
         </div>
       </div>
-      <label className="form-field">
-        <span>Google OAuth Client ID</span>
-        <input
-          value={clientId}
-          onChange={event => saveClientId(event.target.value)}
-          placeholder="1234567890-abc…apps.googleusercontent.com"
-          autoComplete="off"
-          spellCheck="false"
-        />
-      </label>
-      <p className="settings-note">
-        One-time setup in Google Cloud Console: create a project, enable the Google Calendar API,
-        create an OAuth client (Web application), and add this site's origin
-        (<code>{location.origin}</code>) under Authorized JavaScript origins. Paste the Client ID above — it is a public identifier, not a secret.
+      <p className="settings-status" role="status">
+        {connected
+          ? <>Connected · syncing automatically{waiting ? ` · ${waiting} waiting` : ''}</>
+          : config.enabled
+            ? <>Reconnect needed{waiting ? ` · ${waiting} waiting` : ''}</>
+            : 'Not connected'}
+        {last && <> · Last sync {last.ok ? '✓' : '✗'} {new Date(last.at).toLocaleTimeString()}</>}
       </p>
+      {status && <p className="settings-note" role="status">{status}</p>}
       <div className="settings-actions">
         {!connected
-          ? <button className="primary-btn" disabled={busy || !clientId.trim()} onClick={connect}>{config.enabled ? 'Reconnect Google Calendar' : 'Connect Google Calendar'}</button>
+          ? <button className="primary-btn" disabled={busy || !clientId.trim()} onClick={connect}>{config.enabled ? 'Reconnect' : 'Connect Google Calendar'}</button>
           : <button className="secondary-btn" disabled={busy} onClick={disconnect}>Disconnect</button>}
+        <button type="button" className="disclosure-btn" aria-expanded={setupOpen} onClick={() => setSetupOpen(o => !o)}>
+          Setup details <ChevronDown size={14} className={setupOpen ? 'open' : ''} />
+        </button>
       </div>
-      {connected && (
-        <p className="settings-note">Syncing automatically — every create, edit, delete and reschedule mirrors to Google Calendar on its own{pendingMirrors().length ? ` (${pendingMirrors().length} item${pendingMirrors().length === 1 ? '' : 's'} waiting, retrying automatically)` : ''}.</p>
-      )}
-      {config.enabled && !connected && (
-        <p className="settings-note">Sync is on. GudzzOS reconnects automatically when Google allows; if this stays, tap Reconnect once to resume mirroring{pendingMirrors().length ? ` (${pendingMirrors().length} item${pendingMirrors().length === 1 ? '' : 's'} waiting to sync)` : ''}.</p>
-      )}
-      {status && <p className="settings-note" role="status">{status}</p>}
-      {lastGcalResult() && (
-        <p className="settings-note">
-          Last mirror: {lastGcalResult().ok ? '✓' : '✗'} {lastGcalResult().message}
-          {' · '}{new Date(lastGcalResult().at).toLocaleTimeString()}
-        </p>
+      {setupOpen && (
+        <div className="settings-disclosure">
+          <label className="form-field">
+            <span>Google OAuth Client ID</span>
+            <input
+              value={clientId}
+              onChange={event => saveClientId(event.target.value)}
+              placeholder="1234567890-abc…apps.googleusercontent.com"
+              autoComplete="off"
+              spellCheck="false"
+            />
+          </label>
+          <p className="settings-note">
+            One-time setup in Google Cloud Console: enable the Google Calendar API, create an
+            OAuth client (Web application), add <code>{location.origin}</code> under Authorized
+            JavaScript origins, then paste the Client ID here.
+          </p>
+        </div>
       )}
     </section>
   )
