@@ -735,13 +735,19 @@ button, input, select, textarea { font-size: 13px; }
 .settings-collapse-text span { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* Desktop spacing system (>=1024 only; phone layout untouched).
-   One content column, greeting aligned to it, 16px card rhythm. */
+   Wide content column beside the dock, greeting aligned to it, 16px rhythm.
+   1366 laptop: ~1226px usable; 1920: capped at 1520px column. */
 @media (min-width: 1024px) {
-  .page-wrap { width: min(100%, 1120px); padding: 36px 40px 72px; margin-inline: auto; }
+  .main { margin-left: 76px; width: calc(100% - 76px); }
+  .page-wrap { width: min(100%, 1520px); padding: 36px 32px 72px; margin-inline: auto; }
   .topbar {
-    padding-left: max(96px, calc((100vw - 1120px) / 2 + 40px));
-    padding-right: max(40px, calc((100vw - 1120px) / 2 + 40px));
+    padding-left: calc(32px + max(0px, (100vw - 76px - 1520px) / 2));
+    padding-right: calc(32px + max(0px, (100vw - 76px - 1520px) / 2));
   }
+  .dashboard-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
+  .dashboard-grid .focus-card { grid-column: 1 / -1; }
+  .collection-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .notes-collection { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .page-heading { margin-bottom: 24px; }
   .dashboard-grid { gap: 16px; }
   .card { padding: 22px 24px; }
@@ -824,3 +830,7 @@ button, input, select, textarea { font-size: 13px; }
 }
 .finance-row-side{flex-direction:column;align-items:flex-end;gap:3px}
 .finance-list .section-title .secondary-btn{width:auto;height:auto;padding:7px 11px;overflow:visible}
+@media (min-width: 1600px) {
+  .settings-layout { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .notes-collection { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
