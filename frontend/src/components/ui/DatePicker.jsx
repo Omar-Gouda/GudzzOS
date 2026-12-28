@@ -13,7 +13,7 @@ export function DatePicker({ value = '', onChange, label = 'Choose date', placeh
   const [view,setView]=useState(()=>dateOnly(value)||new Date())
   const [focusDate,setFocusDate]=useState(()=>dateOnly(value)||new Date())
   const rootRef=useRef(null)
-  useEffect(()=>{const outside=event=>{if(!rootRef.current?.contains(event.target))setOpen(false)};const key=event=>{if(event.key==='Escape')setOpen(false)};document.addEventListener('pointerdown',outside);document.addEventListener('keydown',key);return()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',key)}},[])
+  useEffect(()=>{const outside=event=>{if(!rootRef.current?.contains(event.target)&&!event.target.closest?.('.custom-select-menu'))setOpen(false)};const key=event=>{if(event.key==='Escape')setOpen(false)};document.addEventListener('pointerdown',outside);document.addEventListener('keydown',key);return()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',key)}},[])
   const min=dateOnly(minDate),max=dateOnly(maxDate)
   const blocked=day=>Boolean((min&&day<new Date(min.getFullYear(),min.getMonth(),min.getDate()))||(max&&day>new Date(max.getFullYear(),max.getMonth(),max.getDate()))||disabledDates.includes(dateValue(day)))
   const shown=value?dateOnly(value).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}):''

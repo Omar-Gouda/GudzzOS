@@ -48,10 +48,16 @@ export default function App() {
   const [query, setQuery] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
   const [filter, setFilter] = useState('All')
-  const [dark, setDark] = useState(false)
+  const [dark, setDark] = useState(() => localStorage.getItem('gudzzos-dark') === '1')
   const [dialOpen, setDialOpen] = useState(false)
   const [dialIdle, setDialIdle] = useState(false)
   const [currency, setCurrencyState] = useState(getCurrency)
+
+  useEffect(() => {
+    localStorage.setItem('gudzzos-dark', dark ? '1' : '0')
+    document.documentElement.classList.toggle('gudzzos-dark', dark)
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#171717' : '#f5f5f5')
+  }, [dark])
 
   const config = sections[page]
   const navigate = name => {
