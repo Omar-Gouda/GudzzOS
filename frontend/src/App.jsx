@@ -28,6 +28,7 @@ import ItemModal from './components/ui/ItemModal.jsx'
 import NoteReader from './components/NoteReader.jsx'
 import { NOTE_FOLDERS_KEY, noteFolders } from './lib/notes.js'
 import { BANK_IMPORT_FRAGMENT_PREFIX, decodeBankImportFragment } from './lib/bankMessages.js'
+import { useBankAutoSync } from './hooks/useBankAutoSync.js'
 import ConfirmationDialog from './components/ui/ConfirmationDialog.jsx'
 import { InitialLoader, InlineLoader } from './components/ui/Loader.jsx'
 
@@ -60,6 +61,7 @@ export default function App() {
   const [username, setUsernameState] = useState(getUsername)
   const [noteView, setNoteView] = useState(null) // { note|null, folder }
   const bankImportHandledRef = useRef(false)
+  const bankAutoSync = useBankAutoSync({ ready, importBankTransactions: workspace.importBankTransactions })
   const changeUsername = value => setUsernameState(saveUsername(value))
 
   useEffect(() => {
@@ -275,6 +277,7 @@ export default function App() {
                     data={activeData} add={startAdd} remove={workspace.removeItem}
                     editItem={item => startEdit(item.kind, item)} setToast={workspace.setToast}
                     importFinance={workspace.importFinance} importBankTransactions={workspace.importBankTransactions}
+                    assignBankCard={workspace.assignBankCard} bankAutoSync={bankAutoSync}
                   />
                 </Suspense>
               ) : page === 'Settings' ? (

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  assignBankRecordCard,
+  bankCardMappingKey,
+  bankCardOptions,
   bankTransactionToFinanceRecord,
   decodeBankImportFragment,
   dedupeBankTransactions,
@@ -10,6 +13,7 @@ import {
   matchCardByLastFour,
   parseBankMessage,
   partitionBankTransactions,
+  unidentifiedBankRecords,
 } from './bankMessages.js'
 
 const receivedAt = new Date(2027, 0, 1, 20, 15).getTime()
@@ -87,6 +91,7 @@ test('partitions confident, review, pending and dismissed transactions', () => {
   const confident = bridgeTransaction()
   const review = bridgeTransaction({
     fingerprint: 'synthetic-review', confidence: 0.5, needsReview: true,
+    amount: 260, balanceAfter: 1490, occurredAt: receivedAt + 60_000,
   })
   const first = partitionBankTransactions(
     { income: [], expenses: [] }, [confident, review, confident], null,
@@ -131,4 +136,184 @@ test('latest balance is newest per card and uses a unique vault label', () => {
   assert.equal(balances[0].lastFour, '9876')
   assert.equal(balances[1].balanceAfter, 2000)
   assert.equal(balances[1].cardLabel, 'Main synthetic card')
+})
+
+test('picks the transaction amount over fee, tax, limit and balance, with reference', () => {
+  const parsed = parseBankMessage(
+    'Purchase EGP 250.00 at Synthetic Cafe using card ending 1234 on 01/01/2027 at 7:42 PM. '
+    + 'Fee EGP 5.00. VAT EGP 0.70. Credit limit EGP 50,000. Available balance EGP 1,744.30. '
+    + 'Ref: TXN-9001. Auth code 445566',
+    { sender: 'SyntheticBank', receivedAt },
+  )
+  assert.equal(parsed.amount, 250)
+  assert.equal(parsed.fee, 5)
+  assert.equal(parsed.balanceAfter, 1744.3)
+  assert.equal(parsed.reference, 'TXN-9001')
+  assert.equal(parsed.needsReview, false)
+})
+
+test('extracts an Arabic reference number', () => {
+  const parsed = parseBankMessage(
+    'تم خصم 300 جنيه لدى متجر من بطاقة تنتهي 1234. رقم العملية: ARB778899. الرصيد المتاح 700 جنيه',
+    { sender: 'SyntheticBank', receivedAt },
+  )
+  assert.equal(parsed.direction, 'debit')
+  assert.equal(parsed.amount, 300)
+  assert.equal(parsed.reference, 'ARB778899')
+})
+
+test('ambiguous candidate amounts go to review instead of being guessed', () => {
+  const parsed = parseBankMessage(
+    'Debit EGP 100 EGP 200 card ending 1234',
+    { sender: 'SyntheticBank', receivedAt },
+  )
+  assert.equal(parsed.needsReview, true)
+  assert.ok(parsed.confidence < 0.75)
+})
+
+test('equal amounts with different references both import; same reference dedupes', () => {
+  const first = bridgeTransaction({ fingerprint: 'fp-a', reference: 'REF-A' })
+  const second = bridgeTransaction({ fingerprint: 'fp-b', reference: 'REF-B' })
+  const result = partitionBankTransactions({ income: [], expenses: [] }, [first, second, first], null)
+  assert.equal(result.accepted.length, 2)
+  assert.equal(result.duplicates, 1)
+  assert.deepEqual(result.ackFingerprints, ['fp-a', 'fp-b', 'fp-a'])
+
+  const existing = {
+    income: [],
+    expenses: [{
+      amount: 250, date: '2027-01-01', title: 'Synthetic Cafe',
+      details: {
+        source: 'bank-message', fingerprint: 'fp-a', reference: 'REF-A',
+        sender: 'SyntheticBank', merchant: 'Synthetic Cafe', lastFour: '1234',
+        occurredAt: receivedAt, currency: 'EGP',
+      },
+    }],
+  }
+  const again = partitionBankTransactions(existing, [first, second], null)
+  assert.deepEqual(again.accepted.map(item => item.reference), ['REF-B'])
+  assert.equal(again.duplicates, 1)
+})
+
+test('equal amounts at different times without references are distinct', () => {
+  const first = bridgeTransaction({ fingerprint: 'fp-1' })
+  const second = bridgeTransaction({
+    fingerprint: 'fp-2', occurredAt: receivedAt + 3_600_000, balanceAfter: 1500,
+  })
+  const result = partitionBankTransactions({ income: [], expenses: [] }, [first, second], null)
+  assert.equal(result.accepted.length, 2)
+})
+
+test('legacy record without a reference suppresses re-import by composite fields', () => {
+  const incoming = bridgeTransaction({ fingerprint: 'fp-new', reference: 'REF-NEW' })
+  const existing = {
+    income: [],
+    expenses: [{
+      amount: 250, date: '2027-01-01', title: 'Synthetic Cafe',
+      details: {
+        source: 'bank-message', fingerprint: 'bank-legacy00',
+        sender: 'SyntheticBank', merchant: 'Synthetic Cafe', lastFour: '1234',
+        occurredAt: receivedAt, currency: 'EGP', balanceAfter: 1750,
+      },
+    }],
+  }
+  const result = partitionBankTransactions(existing, [incoming], null)
+  assert.equal(result.accepted.length, 0)
+  assert.equal(result.duplicates, 1)
+})
+
+test('balance-delta mismatch routes to review; matching delta with fee imports', () => {
+  const existing = {
+    income: [],
+    expenses: [{
+      amount: 100, date: '2027-01-01', title: 'Earlier',
+      details: {
+        source: 'bank-message', fingerprint: 'fp-earlier', reference: 'REF-EARLIER',
+        sender: 'SyntheticBank', merchant: 'Earlier', lastFour: '1234',
+        occurredAt: receivedAt - 3_600_000, currency: 'EGP', balanceAfter: 2000,
+      },
+    }],
+  }
+  const mismatch = bridgeTransaction({
+    fingerprint: 'fp-mismatch', reference: 'REF-MISMATCH', amount: 250, balanceAfter: 1600,
+  })
+  const checked = partitionBankTransactions(existing, [mismatch], null)
+  assert.equal(checked.accepted.length, 0)
+  assert.equal(checked.queued.length, 1)
+
+  const withFee = bridgeTransaction({
+    fingerprint: 'fp-fee', reference: 'REF-FEE', amount: 250, fee: 5, balanceAfter: 1745,
+  })
+  const ok = partitionBankTransactions(existing, [withFee], null)
+  assert.equal(ok.accepted.length, 1)
+  assert.equal(ok.queued.length, 0)
+})
+
+test('confident transaction without last-four imports as Unidentified and can be assigned', () => {
+  const incoming = bridgeTransaction({
+    fingerprint: 'fp-unidentified', reference: 'REF-U1', lastFour: '',
+    needsReview: true, confidence: 0.95, balanceAfter: 1750,
+  })
+  const result = partitionBankTransactions({ income: [], expenses: [] }, [incoming], null)
+  assert.equal(result.accepted.length, 1)
+  assert.equal(result.queued.length, 0)
+  assert.equal(result.accepted[0].unidentified, true)
+
+  const record = {
+    ...bankTransactionToFinanceRecord(result.accepted[0]),
+    id: 'row-u1', createdAt: receivedAt, updatedAt: receivedAt,
+  }
+  assert.equal(record.details.unidentified, true)
+  const data = { income: [], expenses: [record] }
+  assert.equal(unidentifiedBankRecords(data).length, 1)
+  // Balance stays out of card balances until assigned.
+  assert.equal(latestBankBalances(data, []).length, 0)
+
+  const assigned = assignBankRecordCard(data, 'row-u1', { lastFour: '1234', cardLabel: 'Main card' })
+  assert.equal(assigned.data.expenses[0].details.lastFour, '1234')
+  assert.equal(assigned.data.expenses[0].details.cardLabel, 'Main card')
+  assert.equal(assigned.data.expenses[0].details.unidentified, false)
+  assert.equal(unidentifiedBankRecords(assigned.data).length, 0)
+  assert.equal(latestBankBalances(assigned.data, [])[0].balanceAfter, 1750)
+  assert.equal(data.expenses[0].details.unidentified, true)
+})
+
+test('learned sender+merchant mapping auto-assigns future unidentified transactions', () => {
+  const mappings = {
+    [bankCardMappingKey('SyntheticBank', 'Synthetic Cafe')]: { lastFour: '1234', cardLabel: 'Main card' },
+  }
+  const incoming = bridgeTransaction({
+    fingerprint: 'fp-mapped', reference: 'REF-M1', lastFour: '',
+  })
+  const result = partitionBankTransactions(
+    { income: [], expenses: [] }, [incoming], null, { cardMappings: mappings },
+  )
+  assert.equal(result.accepted[0].lastFour, '1234')
+  assert.equal(result.accepted[0].unidentified, false)
+  assert.equal(result.accepted[0].cardLabel, 'Main card')
+})
+
+test('card options merge vault cards with known balance last-fours', () => {
+  const data = {
+    income: [],
+    expenses: [{
+      amount: 10, date: '2027-01-01',
+      details: {
+        source: 'bank-message', lastFour: '9876', balanceAfter: 500,
+        occurredAt: receivedAt, currency: 'EGP',
+      },
+    }],
+  }
+  const options = bankCardOptions(data, [{ label: 'Main card', lastFour: '1234' }])
+  assert.deepEqual(options.map(option => option.lastFour).sort(), ['1234', '9876'])
+})
+
+test('fragment fallback carries reference and unidentified state', () => {
+  const encoded = encodeBankImportPayload([
+    bridgeTransaction({ fingerprint: 'fp-frag', reference: 'REF-FRAG', lastFour: '' }),
+  ])
+  const decoded = decodeBankImportFragment(`#bank-import=${encoded}`)
+  assert.equal(decoded[0].reference, 'REF-FRAG')
+  assert.equal(decoded[0].unidentified, true)
+  assert.equal(decoded[0].needsReview, false)
 })

@@ -7,7 +7,7 @@ import { emptyWorkspace, formatDate, initialData, makeId, todayKey } from '../li
 import { completeRecurringTask, isActive, isTrashed, parseQuickCapture } from '../lib/planning.js'
 import { appendProgressHistory, derivedProgress, toggleHabitCheckIn } from '../lib/growth.js'
 import { clearPendingMirror, deleteRecordFromGoogle, getGcalConfig, mirrorDiff, mirrorableRecords, pendingMirrors, queuePendingMirror, recordGcalResult, syncRecordToGoogle, trySilentReconnect } from '../lib/googleCalendar.js'
-import { bankTransactionToFinanceRecord, matchCardByLastFour, partitionBankTransactions, readBankReviewQueue, writeBankReviewQueue } from '../lib/bankMessages.js'
+import { assignBankRecordCard, bankTransactionToFinanceRecord, matchCardByLastFour, partitionBankTransactions, readBankCardMappings, readBankReviewQueue, writeBankCardMapping, writeBankReviewQueue } from '../lib/bankMessages.js'
 import { listVaultCards } from '../lib/cardVault.js'
 
 const apiBase = import.meta.env.VITE_API_URL || ''
@@ -531,9 +531,11 @@ export function useWorkspace() {
     undoToast(`Imported ${valid.length} finance record${valid.length === 1 ? '' : 's'}`, before)
     return valid.length
   }
-  const importBankTransactions = (transactions, { force = false } = {}) => {
+  const importBankTransactions = (transactions, { force = false, silent = false } = {}) => {
     const base = latestDataRef.current?.income ? latestDataRef.current : data
-    const result = partitionBankTransactions(base, transactions, readBankReviewQueue(), { force })
+    const result = partitionBankTransactions(base, transactions, readBankReviewQueue(), {
+      force, cardMappings: readBankCardMappings(),
+    })
     const queue = writeBankReviewQueue({
       ...result.queue,
       lastImportAt: Date.now(),
@@ -545,7 +547,9 @@ export function useWorkspace() {
       const now = Date.now()
       for (const transaction of result.accepted) {
         const card = matchCardByLastFour(transaction.lastFour, cards)
-        const item = bankTransactionToFinanceRecord(transaction, { cardLabel: card?.label || card?.title || '' })
+        const item = bankTransactionToFinanceRecord(transaction, {
+          cardLabel: transaction.cardLabel || card?.label || card?.title || '',
+        })
         grouped[item.kind].push({
           ...item, id: makeId(), createdAt: now, updatedAt: now,
         })
@@ -561,9 +565,23 @@ export function useWorkspace() {
     const parts = []
     if (result.accepted.length) parts.push(`${result.accepted.length} bank transaction${result.accepted.length === 1 ? '' : 's'} imported`)
     if (result.queued.length) parts.push(`${result.queued.length} waiting for review`)
-    if (result.duplicates) parts.push(`${result.duplicates} duplicate${result.duplicates === 1 ? '' : 's'} skipped`)
-    setToast(parts.length ? parts.join(' · ') : 'No new bank transactions found')
+    if (!silent && result.duplicates) parts.push(`${result.duplicates} duplicate${result.duplicates === 1 ? '' : 's'} skipped`)
+    // Auto-sync polling is silent unless something actually landed.
+    if (parts.length) setToast(parts.join(' · '))
+    else if (!silent) setToast('No new bank transactions found')
     return { ...result, queue }
+  }
+  /** Omar picks the card for an Unidentified bank record; the choice is
+   * remembered per sender+merchant so future matches assign themselves. */
+  const assignBankCard = (recordId, card) => {
+    const base = latestDataRef.current?.income ? latestDataRef.current : data
+    const assigned = assignBankRecordCard(base, recordId, card)
+    if (!assigned) return false
+    writeBankCardMapping(assigned.record.details.sender, assigned.record.details.merchant, card)
+    latestDataRef.current = assigned.data
+    setData(assigned.data)
+    setToast(`Assigned to ${card.cardLabel || card.label || `card ending ${card.lastFour}`}`)
+    return true
   }
   const quickCapture = text => {
     const parsed = parseQuickCapture(text)
@@ -611,6 +629,6 @@ export function useWorkspace() {
     data, ready, sync, online, user, authReady, pendingCount, toast, setToast,
     signIn, signOut, mergeLocalToServer,
     saveItem, removeItem, archiveItem, restoreItem, rescheduleItem, toggleTask, renameNoteFolder, deleteNoteFolder,
-    toggleTop3, rolloverOverdue, quickCapture, toggleHabit, togglePin, logStudy, importFinance, importBankTransactions, setGoogleEventId,
+    toggleTop3, rolloverOverdue, quickCapture, toggleHabit, togglePin, logStudy, importFinance, importBankTransactions, assignBankCard, setGoogleEventId,
   }
 }

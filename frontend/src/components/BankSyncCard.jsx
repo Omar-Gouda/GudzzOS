@@ -1,14 +1,16 @@
 import { useMemo, useState } from 'react'
-import { Check, CreditCard, Landmark, X } from 'lucide-react'
+import { Check, CreditCard, HelpCircle, Landmark, Link2, Unlink, X } from 'lucide-react'
 import {
+  bankCardOptions,
   dismissBankReviewTransaction,
   latestBankBalances,
   matchCardByLastFour,
-  parseBankMessage,
   readBankReviewQueue,
+  unidentifiedBankRecords,
   writeBankReviewQueue,
 } from '../lib/bankMessages.js'
 import { listVaultCards } from '../lib/cardVault.js'
+import CustomSelect from './ui/CustomSelect.jsx'
 
 const money = (amount, currency) => {
   try {
@@ -26,13 +28,24 @@ const when = epoch => epoch
   })
   : 'Time not provided'
 
-export default function BankSyncCard({ data, importBankTransactions, setToast }) {
-  const [queue, setQueue] = useState(readBankReviewQueue)
-  const [message, setMessage] = useState('')
+const STATUS_TEXT = {
+  on: 'Auto-sync on',
+  unreachable: 'Auto-sync paired · companion not reachable',
+  unpaired: 'Auto-sync not paired',
+}
+
+export default function BankSyncCard({ data, importBankTransactions, assignBankCard, bankAutoSync, setToast }) {
+  // Review queue lives in localStorage; re-read on every render (auto-sync
+  // imports change `data`) and bump a version after local queue edits.
+  const [, setQueueVersion] = useState(0)
+  const queue = readBankReviewQueue()
+  const refreshQueue = () => setQueueVersion(version => version + 1)
+  const [pairingCode, setPairingCode] = useState('')
   const [cards] = useState(listVaultCards)
   const balances = useMemo(() => latestBankBalances(data, cards), [data, cards])
-
-  const refreshQueue = () => setQueue(readBankReviewQueue())
+  const unidentified = useMemo(() => unidentifiedBankRecords(data), [data])
+  const cardOptions = useMemo(() => bankCardOptions(data, cards), [data, cards])
+  const status = bankAutoSync?.autoSyncStatus || 'unpaired'
 
   const approve = transaction => {
     importBankTransactions([transaction], { force: true })
@@ -40,19 +53,20 @@ export default function BankSyncCard({ data, importBankTransactions, setToast })
   }
 
   const dismiss = transaction => {
-    setQueue(writeBankReviewQueue(dismissBankReviewTransaction(queue, transaction.fingerprint)))
+    writeBankReviewQueue(dismissBankReviewTransaction(queue, transaction))
+    refreshQueue()
     setToast('Bank transaction dismissed')
   }
 
-  const importPasted = () => {
-    const transaction = parseBankMessage(message)
-    if (!transaction) {
-      setToast('That message does not look like a completed bank transaction')
-      return
-    }
-    importBankTransactions([transaction])
-    setMessage('')
-    refreshQueue()
+  const pair = () => {
+    if (!pairingCode.trim()) return
+    bankAutoSync?.pairBankSync(pairingCode)
+    setPairingCode('')
+  }
+
+  const assign = (record, value) => {
+    const option = cardOptions.find(item => `${item.lastFour}|${item.cardLabel}` === value)
+    if (option) assignBankCard?.(record.id, option)
   }
 
   return (
@@ -62,13 +76,43 @@ export default function BankSyncCard({ data, importBankTransactions, setToast })
           <div className="eyebrow">BANK SYNC</div>
           <h3>Latest bank balances</h3>
           <p>
-            {queue.lastImportAt
-              ? `Last import ${when(queue.lastImportAt)} · ${queue.pending.length} pending review`
-              : `No bank import yet · ${queue.pending.length} pending review`}
+            {STATUS_TEXT[status]}
+            {queue.lastImportAt ? ` · Last import ${when(queue.lastImportAt)}` : ''}
+            {` · ${queue.pending.length} pending review`}
+            {unidentified.length ? ` · ${unidentified.length} unidentified` : ''}
           </p>
         </div>
         <span className="bank-sync-icon"><Landmark size={17} /></span>
       </div>
+
+      {status === 'unpaired' ? (
+        <div className="bank-pair">
+          <label htmlFor="bank-pairing-code">Pair with GudzzOS Bank Sync</label>
+          <div>
+            <input
+              id="bank-pairing-code"
+              value={pairingCode}
+              onChange={event => setPairingCode(event.target.value)}
+              onKeyDown={event => { if (event.key === 'Enter') pair() }}
+              placeholder="Pairing code from the companion app"
+              autoComplete="off"
+            />
+            <button className="primary-btn" onClick={pair} disabled={!pairingCode.trim()}>
+              <Link2 size={14} /> Pair
+            </button>
+          </div>
+          <small>Bank transactions then sync here automatically. Messages are parsed on your phone; raw SMS is never stored.</small>
+        </div>
+      ) : (
+        <div className="bank-pair-row">
+          <span>{status === 'on'
+            ? 'New bank transactions appear here automatically.'
+            : 'Open GudzzOS Bank Sync on your phone to resume automatic sync.'}</span>
+          <button className="secondary-btn bank-unpair" onClick={() => bankAutoSync?.unpairBankSync()}>
+            <Unlink size={13} /> Unpair
+          </button>
+        </div>
+      )}
 
       {balances.length ? (
         <div className="bank-balance-grid">
@@ -84,6 +128,41 @@ export default function BankSyncCard({ data, importBankTransactions, setToast })
         <p className="bank-sync-empty">Balances appear here after a bank message includes the balance after a transaction.</p>
       )}
 
+      {unidentified.length > 0 && (
+        <div className="bank-review-list">
+          <div className="bank-review-title"><HelpCircle size={13} /> Unidentified — pick the card</div>
+          {unidentified.map(record => (
+            <article className="bank-review-row bank-unidentified-row" key={record.id}>
+              <div className="bank-review-main">
+                <b>{record.details.merchant || record.title || 'Bank transaction'}</b>
+                <span>
+                  {record.kind === 'expenses' ? 'Spending' : 'Funds added'} · {when(record.details.occurredAt)}
+                  {record.details.reference ? ` · Ref ${record.details.reference}` : ''}
+                </span>
+              </div>
+              <strong className={record.kind === 'income' ? 'bank-credit' : ''}>
+                {record.kind === 'income' ? '+' : '−'}{money(record.amount, record.details.currency)}
+              </strong>
+              <div className="bank-review-actions">
+                <CustomSelect
+                  ariaLabel={`Select card for ${record.details.merchant || record.title || 'transaction'}`}
+                  value=""
+                  placeholder={cardOptions.length ? 'Select card' : 'No cards yet'}
+                  options={cardOptions.map(option => ({
+                    value: `${option.lastFour}|${option.cardLabel}`,
+                    label: option.label,
+                  }))}
+                  onChange={value => assign(record, value)}
+                />
+              </div>
+            </article>
+          ))}
+          {!cardOptions.length && (
+            <p className="bank-sync-empty">Add a card in Card wallet, or import a transaction with a known card, to assign these.</p>
+          )}
+        </div>
+      )}
+
       {queue.pending.length > 0 && (
         <div className="bank-review-list">
           <div className="bank-review-title">Needs review</div>
@@ -95,7 +174,10 @@ export default function BankSyncCard({ data, importBankTransactions, setToast })
                   <b>{transaction.merchant || transaction.sender || 'Bank transaction'}</b>
                   <span>
                     {transaction.direction === 'debit' ? 'Spending' : 'Funds added'} · {when(transaction.occurredAt)}
-                    {transaction.lastFour ? ` · ${card?.label || card?.title || `Card ending ${transaction.lastFour}`}` : ' · Card not identified'}
+                    {transaction.lastFour
+                      ? ` · ${card?.label || card?.title || `Card ending ${transaction.lastFour}`}`
+                      : ' · Unidentified'}
+                    {transaction.reference ? ` · Ref ${transaction.reference}` : ''}
                   </span>
                 </div>
                 <strong className={transaction.direction === 'credit' ? 'bank-credit' : ''}>
@@ -114,23 +196,6 @@ export default function BankSyncCard({ data, importBankTransactions, setToast })
           })}
         </div>
       )}
-
-      <div className="bank-paste">
-        <label htmlFor="bank-message-paste">Import bank message</label>
-        <div>
-          <textarea
-            id="bank-message-paste"
-            value={message}
-            onChange={event => setMessage(event.target.value)}
-            placeholder="Paste one bank SMS…"
-            rows={2}
-          />
-          <button className="primary-btn" onClick={importPasted} disabled={!message.trim()}>
-            Import
-          </button>
-        </div>
-        <small>Parsed on this device. The pasted message itself is not stored.</small>
-      </div>
     </section>
   )
 }
