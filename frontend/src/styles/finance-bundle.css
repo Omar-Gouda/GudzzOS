@@ -72,3 +72,41 @@
   .finance-insights { grid-template-columns: 1fr; }
   .finance-csv-actions { margin-left: 0; }
 }
+
+/* Bank SMS bridge: grayscale glass only, compact on phone and desktop. */
+.bank-sync-card { margin-top: 14px; padding: 18px 20px; }
+.bank-sync-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+.bank-sync-head h3 { margin: 3px 0 4px; font-size: 15px; }
+.bank-sync-head p, .bank-sync-empty, .bank-paste small { margin: 0; color: var(--muted); font-size: 10px; }
+.bank-sync-icon { display: grid; place-items: center; width: 34px; height: 34px; flex: none; border: 1px solid var(--line); border-radius: 10px; background: var(--soft); color: var(--text); }
+.bank-balance-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 420px)); gap: 10px; margin-top: 14px; }
+.bank-balance { display: grid; gap: 4px; padding: 13px 14px; border: 1px solid var(--line); border-radius: 13px; background: var(--soft); min-width: 0; }
+.bank-balance span { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 10px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bank-balance strong { font-size: 18px; letter-spacing: -.02em; }
+.bank-balance small { color: var(--muted); font-size: 9px; }
+.bank-sync-empty { margin-top: 13px; padding: 12px 13px; border: 1px dashed var(--line); border-radius: 12px; }
+.bank-review-list { margin-top: 16px; }
+.bank-review-title { margin-bottom: 4px; font-size: 11px; font-weight: 700; }
+.bank-review-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px; padding: 11px 0; border-top: 1px solid var(--line); }
+.bank-review-main { display: grid; gap: 3px; min-width: 0; }
+.bank-review-main b { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bank-review-main span { color: var(--muted); font-size: 9px; }
+.bank-review-row > strong { font-size: 12px; white-space: nowrap; }
+.bank-review-actions { display: flex; gap: 6px; }
+.bank-review-actions .secondary-btn { height: 31px; padding-inline: 10px; }
+.bank-paste { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.bank-paste label { display: block; margin-bottom: 7px; font-size: 11px; font-weight: 700; }
+.bank-paste > div { display: flex; align-items: stretch; gap: 8px; }
+.bank-paste textarea { flex: 1; min-width: 0; resize: vertical; min-height: 42px; padding: 10px 11px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface); color: var(--text); font: inherit; font-size: 11px; }
+.bank-paste textarea:focus { outline: 2px solid var(--muted); outline-offset: 1px; }
+.bank-paste .primary-btn { align-self: stretch; }
+.bank-paste small { display: block; margin-top: 6px; }
+
+@media (max-width: 640px) {
+  .bank-sync-card { padding: 16px; }
+  .bank-review-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .bank-review-actions { grid-column: 1 / -1; }
+  .bank-review-actions .secondary-btn { flex: 1; justify-content: center; }
+  .bank-paste > div { flex-direction: column; }
+  .bank-paste .primary-btn { min-height: 38px; }
+}

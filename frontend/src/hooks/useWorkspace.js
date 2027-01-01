@@ -7,6 +7,8 @@ import { emptyWorkspace, formatDate, initialData, makeId, todayKey } from '../li
 import { completeRecurringTask, isActive, isTrashed, parseQuickCapture } from '../lib/planning.js'
 import { appendProgressHistory, derivedProgress, toggleHabitCheckIn } from '../lib/growth.js'
 import { clearPendingMirror, deleteRecordFromGoogle, getGcalConfig, mirrorDiff, mirrorableRecords, pendingMirrors, queuePendingMirror, recordGcalResult, syncRecordToGoogle, trySilentReconnect } from '../lib/googleCalendar.js'
+import { bankTransactionToFinanceRecord, matchCardByLastFour, partitionBankTransactions, readBankReviewQueue, writeBankReviewQueue } from '../lib/bankMessages.js'
+import { listVaultCards } from '../lib/cardVault.js'
 
 const apiBase = import.meta.env.VITE_API_URL || ''
 const SYNC_BATCH = 500
@@ -529,6 +531,40 @@ export function useWorkspace() {
     undoToast(`Imported ${valid.length} finance record${valid.length === 1 ? '' : 's'}`, before)
     return valid.length
   }
+  const importBankTransactions = (transactions, { force = false } = {}) => {
+    const base = latestDataRef.current?.income ? latestDataRef.current : data
+    const result = partitionBankTransactions(base, transactions, readBankReviewQueue(), { force })
+    const queue = writeBankReviewQueue({
+      ...result.queue,
+      lastImportAt: Date.now(),
+      lastImportCount: result.accepted.length + result.queued.length,
+    })
+    if (result.accepted.length) {
+      const cards = listVaultCards()
+      const grouped = { income: [], expenses: [] }
+      const now = Date.now()
+      for (const transaction of result.accepted) {
+        const card = matchCardByLastFour(transaction.lastFour, cards)
+        const item = bankTransactionToFinanceRecord(transaction, { cardLabel: card?.label || card?.title || '' })
+        grouped[item.kind].push({
+          ...item, id: makeId(), createdAt: now, updatedAt: now,
+        })
+      }
+      const next = {
+        ...base,
+        income: [...grouped.income, ...(base.income || [])],
+        expenses: [...grouped.expenses, ...(base.expenses || [])],
+      }
+      latestDataRef.current = next
+      setData(next)
+    }
+    const parts = []
+    if (result.accepted.length) parts.push(`${result.accepted.length} bank transaction${result.accepted.length === 1 ? '' : 's'} imported`)
+    if (result.queued.length) parts.push(`${result.queued.length} waiting for review`)
+    if (result.duplicates) parts.push(`${result.duplicates} duplicate${result.duplicates === 1 ? '' : 's'} skipped`)
+    setToast(parts.length ? parts.join(' · ') : 'No new bank transactions found')
+    return { ...result, queue }
+  }
   const quickCapture = text => {
     const parsed = parseQuickCapture(text)
     if (!parsed.title) {
@@ -575,6 +611,6 @@ export function useWorkspace() {
     data, ready, sync, online, user, authReady, pendingCount, toast, setToast,
     signIn, signOut, mergeLocalToServer,
     saveItem, removeItem, archiveItem, restoreItem, rescheduleItem, toggleTask, renameNoteFolder, deleteNoteFolder,
-    toggleTop3, rolloverOverdue, quickCapture, toggleHabit, togglePin, logStudy, importFinance, setGoogleEventId,
+    toggleTop3, rolloverOverdue, quickCapture, toggleHabit, togglePin, logStudy, importFinance, importBankTransactions, setGoogleEventId,
   }
 }

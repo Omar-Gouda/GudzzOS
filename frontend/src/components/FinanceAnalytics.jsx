@@ -4,6 +4,7 @@ import { ArrowDownLeft, ArrowUpRight, CalendarDays, CreditCard, Download, Minus,
 import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { budgetStatus, cashFlowForecast, debtPayoff, expenseDistribution, financeToCsv, monthSummary, parseFinanceCsv, percentChange, savingsProgress, subscriptionSummary, yearSummary } from '../lib/finance.js'
 import CardVault from './CardVault.jsx'
+import BankSyncCard from './BankSyncCard.jsx'
 import { DateRangePicker } from './ui/DatePicker.jsx'
 import OverflowTabs from './ui/OverflowTabs.jsx'
 import CustomSelect from './ui/CustomSelect.jsx'
@@ -27,7 +28,7 @@ function SpendingPie({ distribution }) {
     <div className="pie-legend">{distribution.map((entry,index)=><span key={entry.name}><i style={{background:COLORS[index%COLORS.length]}}/><em>{entry.name}</em><small>{Math.round(entry.value/total*100)}%</small><b>{formatCurrency(entry.value)}</b></span>)}</div>
   </div>
 }
-export default function FinanceAnalytics({ data, add, remove, editItem, setToast, importFinance }) {
+export default function FinanceAnalytics({ data, add, remove, editItem, setToast, importFinance, importBankTransactions }) {
   const currentDate = new Date()
   const [tab, setTab] = useState('Overview')
   const [range, setRange] = useState({ startDate: '', endDate: '' })
@@ -87,6 +88,7 @@ export default function FinanceAnalytics({ data, add, remove, editItem, setToast
     </span>}</div>
     {tab === 'Card wallet' && <CardVault setToast={setToast} />}
     {tab !== 'Card wallet' && <div className="finance-summary"><div className="finance-balance"><div className="eyebrow">AVAILABLE BALANCE · {monthName.toUpperCase()}</div><strong>{formatCurrency(current.available)}</strong><span><span className="balance-dot"/>Received income − paid debts − daily expenses</span></div><div className="finance-stats">{[['Expected income',current.expectedIncome],['Received',current.receivedIncome],['Monthly debts',current.monthlyDebts],['Paid debts',current.paidDebts],['Daily expenses',current.dailyExpenses],['Remaining budget',current.remainingBudget]].map(([label,value])=><div key={label}><span>{label}</span><b>{formatCurrency(value)}</b></div>)}</div></div>}
+    {tab === 'Overview' && <BankSyncCard data={data} importBankTransactions={importBankTransactions} setToast={setToast} />}
     {['Overview', 'Reports'].includes(tab) && <>
       <div className="comparison-grid">{[['Income',current.expectedIncome,previous.expectedIncome,false],['Expenses',current.dailyExpenses,previous.dailyExpenses,true],['Debts',current.monthlyDebts,previous.monthlyDebts,true],['Savings',current.savings,previous.savings,false]].map(([label,now,before,inverse])=><section className="card comparison-card" key={label}><span>{label}</span><b>{formatCurrency(now)}</b><Change current={now} previous={before} inverse={inverse}/></section>)}</div>
       <section className="card net-change-card"><div><div className="eyebrow">MONTH-OVER-MONTH</div><h3>Net balance change</h3><span>Current available balance compared with {previousDate.toLocaleDateString(undefined,{month:'long'})}.</span></div><strong className={current.available-previous.available>=0?'positive':'negative'}>{current.available-previous.available>0?'+':''}{formatCurrency(current.available-previous.available)}</strong></section>
