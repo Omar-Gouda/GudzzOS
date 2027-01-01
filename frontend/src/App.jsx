@@ -1,4 +1,4 @@
-import { Suspense, lazy, startTransition, useEffect, useMemo, useState } from 'react'
+import { Suspense, lazy, startTransition, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { Check, Plus, X } from 'lucide-react'
 import './App.css'
@@ -27,6 +27,7 @@ import SettingsPage from './pages/SettingsPage.jsx'
 import ItemModal from './components/ui/ItemModal.jsx'
 import NoteReader from './components/NoteReader.jsx'
 import { NOTE_FOLDERS_KEY, noteFolders } from './lib/notes.js'
+import { BANK_IMPORT_FRAGMENT_PREFIX, decodeBankImportFragment } from './lib/bankMessages.js'
 import ConfirmationDialog from './components/ui/ConfirmationDialog.jsx'
 import { InitialLoader, InlineLoader } from './components/ui/Loader.jsx'
 
@@ -42,6 +43,7 @@ export default function App() {
   const { data, ready, toast } = workspace
 
   const [page, setPage] = useState(() => {
+    if (location.hash.startsWith(BANK_IMPORT_FRAGMENT_PREFIX)) return 'Finance'
     const requested = new URLSearchParams(location.search).get('page')
     return sections[requested] ? requested : 'Home'
   })
@@ -57,6 +59,7 @@ export default function App() {
   const [currency, setCurrencyState] = useState(getCurrency)
   const [username, setUsernameState] = useState(getUsername)
   const [noteView, setNoteView] = useState(null) // { note|null, folder }
+  const bankImportHandledRef = useRef(false)
   const changeUsername = value => setUsernameState(saveUsername(value))
 
   useEffect(() => {
@@ -137,6 +140,25 @@ export default function App() {
       document.documentElement.classList.remove('scrolling')
     }
   }, [])
+
+  // Bank SMS bridge handoff: the native side sends parsed transactions only
+  // in the URL fragment. Clear it before importing so financial details do
+  // not linger in the address bar/history, then land in Finance.
+  useEffect(() => {
+    if (!ready || bankImportHandledRef.current) return
+    if (!location.hash.startsWith(BANK_IMPORT_FRAGMENT_PREFIX)) return
+    bankImportHandledRef.current = true
+    const hash = location.hash
+    history.replaceState(null, '', `${location.pathname}${location.search}`)
+    try {
+      workspace.importBankTransactions(decodeBankImportFragment(hash) || [])
+    } catch (error) {
+      workspace.setToast(error.message || 'Bank import could not be read')
+    }
+    // Import is stable enough for this one-shot handoff; the ref
+    // prevents duplicate handling if effects re-run.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready])
 
   // Translate notification deep links (?recordId=…) once records are loaded.
   useEffect(() => {
@@ -252,7 +274,7 @@ export default function App() {
                   <FinanceAnalytics
                     data={activeData} add={startAdd} remove={workspace.removeItem}
                     editItem={item => startEdit(item.kind, item)} setToast={workspace.setToast}
-                    importFinance={workspace.importFinance}
+                    importFinance={workspace.importFinance} importBankTransactions={workspace.importBankTransactions}
                   />
                 </Suspense>
               ) : page === 'Settings' ? (
