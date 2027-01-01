@@ -77,7 +77,7 @@
 .bank-sync-card { margin-top: 14px; padding: 18px 20px; }
 .bank-sync-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
 .bank-sync-head h3 { margin: 3px 0 4px; font-size: 15px; }
-.bank-sync-head p, .bank-sync-empty, .bank-paste small { margin: 0; color: var(--muted); font-size: 10px; }
+.bank-sync-head p, .bank-sync-empty, .bank-pair small, .bank-pair-row span { margin: 0; color: var(--muted); font-size: 10px; }
 .bank-sync-icon { display: grid; place-items: center; width: 34px; height: 34px; flex: none; border: 1px solid var(--line); border-radius: 10px; background: var(--soft); color: var(--text); }
 .bank-balance-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 420px)); gap: 10px; margin-top: 14px; }
 .bank-balance { display: grid; gap: 4px; padding: 13px 14px; border: 1px solid var(--line); border-radius: 13px; background: var(--soft); min-width: 0; }
@@ -94,19 +94,23 @@
 .bank-review-row > strong { font-size: 12px; white-space: nowrap; }
 .bank-review-actions { display: flex; gap: 6px; }
 .bank-review-actions .secondary-btn { height: 31px; padding-inline: 10px; }
-.bank-paste { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
-.bank-paste label { display: block; margin-bottom: 7px; font-size: 11px; font-weight: 700; }
-.bank-paste > div { display: flex; align-items: stretch; gap: 8px; }
-.bank-paste textarea { flex: 1; min-width: 0; resize: vertical; min-height: 42px; padding: 10px 11px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface); color: var(--text); font: inherit; font-size: 11px; }
-.bank-paste textarea:focus { outline: 2px solid var(--muted); outline-offset: 1px; }
-.bank-paste .primary-btn { align-self: stretch; }
-.bank-paste small { display: block; margin-top: 6px; }
+.bank-pair { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.bank-pair label { display: block; margin-bottom: 7px; font-size: 11px; font-weight: 700; }
+.bank-pair > div { display: flex; align-items: stretch; gap: 8px; }
+.bank-pair input { flex: 1; min-width: 0; min-height: 38px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface); color: var(--text); font: inherit; font-size: 11px; }
+.bank-pair input:focus { outline: 2px solid var(--muted); outline-offset: 1px; }
+.bank-pair small { display: block; margin-top: 6px; }
+.bank-pair-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.bank-unpair { height: 28px; padding-inline: 9px; font-size: 10px; flex: none; }
+.bank-review-title { display: flex; align-items: center; gap: 5px; }
+.bank-unidentified-row .custom-select { min-width: 170px; }
 
 @media (max-width: 640px) {
   .bank-sync-card { padding: 16px; }
   .bank-review-row { grid-template-columns: minmax(0, 1fr) auto; }
   .bank-review-actions { grid-column: 1 / -1; }
   .bank-review-actions .secondary-btn { flex: 1; justify-content: center; }
-  .bank-paste > div { flex-direction: column; }
-  .bank-paste .primary-btn { min-height: 38px; }
+  .bank-pair > div { flex-direction: column; }
+  .bank-pair .primary-btn { min-height: 38px; justify-content: center; }
+  .bank-unidentified-row .custom-select { flex: 1; min-width: 0; }
 }
