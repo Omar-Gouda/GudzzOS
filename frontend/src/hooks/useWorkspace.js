@@ -7,7 +7,7 @@ import { emptyWorkspace, formatDate, initialData, makeId, todayKey } from '../li
 import { completeRecurringTask, isActive, isTrashed, parseQuickCapture } from '../lib/planning.js'
 import { appendProgressHistory, derivedProgress, toggleHabitCheckIn } from '../lib/growth.js'
 import { clearPendingMirror, deleteRecordFromGoogle, getGcalConfig, mirrorDiff, mirrorableRecords, pendingMirrors, queuePendingMirror, recordGcalResult, syncRecordToGoogle, trySilentReconnect } from '../lib/googleCalendar.js'
-import { assignBankRecordCard, bankTransactionToFinanceRecord, matchCardByLastFour, partitionBankTransactions, readBankCardMappings, readBankReviewQueue, writeBankCardMapping, writeBankReviewQueue } from '../lib/bankMessages.js'
+import { applyBankEnrichments, assignBankRecordCard, assignBankRecordsCard, bankTransactionToFinanceRecord, matchCardByLastFour, moveSuspectBankRecordsToReview, partitionBankTransactions, readBankCardMappings, readBankReviewQueue, writeBankCardMapping, writeBankReviewQueue } from '../lib/bankMessages.js'
 import { listVaultCards } from '../lib/cardVault.js'
 
 const apiBase = import.meta.env.VITE_API_URL || ''
@@ -541,7 +541,7 @@ export function useWorkspace() {
       lastImportAt: Date.now(),
       lastImportCount: result.accepted.length + result.queued.length,
     })
-    if (result.accepted.length) {
+    if (result.accepted.length || result.enrichments?.length) {
       const cards = listVaultCards()
       const grouped = { income: [], expenses: [] }
       const now = Date.now()
@@ -554,16 +554,20 @@ export function useWorkspace() {
           ...item, id: makeId(), createdAt: now, updatedAt: now,
         })
       }
+      // Enrichment merge first: re-synced transactions fill in merchant /
+      // card / reference on records imported before the parser caught them.
+      const enrichedBase = applyBankEnrichments(base, result.enrichments || [])
       const next = {
-        ...base,
-        income: [...grouped.income, ...(base.income || [])],
-        expenses: [...grouped.expenses, ...(base.expenses || [])],
+        ...enrichedBase,
+        income: [...grouped.income, ...(enrichedBase.income || [])],
+        expenses: [...grouped.expenses, ...(enrichedBase.expenses || [])],
       }
       latestDataRef.current = next
       setData(next)
     }
     const parts = []
     if (result.accepted.length) parts.push(`${result.accepted.length} bank transaction${result.accepted.length === 1 ? '' : 's'} imported`)
+    if (result.enrichments?.length) parts.push(`${result.enrichments.length} updated with merchant/card details`)
     if (result.queued.length) parts.push(`${result.queued.length} waiting for review`)
     if (!silent && result.duplicates) parts.push(`${result.duplicates} duplicate${result.duplicates === 1 ? '' : 's'} skipped`)
     // Auto-sync polling is silent unless something actually landed.
@@ -582,6 +586,30 @@ export function useWorkspace() {
     setData(assigned.data)
     setToast(`Assigned to ${card.cardLabel || card.label || `card ending ${card.lastFour}`}`)
     return true
+  }
+  /** Bulk version: one selector assigns a whole merchant group at once. */
+  const assignBankCardGroup = (recordIds, card) => {
+    const base = latestDataRef.current?.income ? latestDataRef.current : data
+    const assigned = assignBankRecordsCard(base, recordIds, card)
+    if (!assigned) return false
+    for (const record of assigned.records) {
+      writeBankCardMapping(record.details.sender, record.details.merchant, card)
+    }
+    latestDataRef.current = assigned.data
+    setData(assigned.data)
+    setToast(`${assigned.records.length} transaction${assigned.records.length === 1 ? '' : 's'} assigned to ${card.cardLabel || card.label || `card ending ${card.lastFour}`}`)
+    return true
+  }
+  /** One-tap cleanup: suspect imports move to review, totals exclude them. */
+  const cleanupSuspectBankImports = () => {
+    const base = latestDataRef.current?.income ? latestDataRef.current : data
+    const result = moveSuspectBankRecordsToReview(base, readBankReviewQueue())
+    if (!result.moved) return 0
+    writeBankReviewQueue(result.queue)
+    latestDataRef.current = result.data
+    setData(result.data)
+    setToast(`${result.moved} suspect import${result.moved === 1 ? '' : 's'} moved to review`)
+    return result.moved
   }
   const quickCapture = text => {
     const parsed = parseQuickCapture(text)
@@ -629,6 +657,6 @@ export function useWorkspace() {
     data, ready, sync, online, user, authReady, pendingCount, toast, setToast,
     signIn, signOut, mergeLocalToServer,
     saveItem, removeItem, archiveItem, restoreItem, rescheduleItem, toggleTask, renameNoteFolder, deleteNoteFolder,
-    toggleTop3, rolloverOverdue, quickCapture, toggleHabit, togglePin, logStudy, importFinance, importBankTransactions, assignBankCard, setGoogleEventId,
+    toggleTop3, rolloverOverdue, quickCapture, toggleHabit, togglePin, logStudy, importFinance, importBankTransactions, assignBankCard, assignBankCardGroup, cleanupSuspectBankImports, setGoogleEventId,
   }
 }

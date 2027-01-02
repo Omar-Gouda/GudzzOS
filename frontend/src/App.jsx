@@ -277,7 +277,8 @@ export default function App() {
                     data={activeData} add={startAdd} remove={workspace.removeItem}
                     editItem={item => startEdit(item.kind, item)} setToast={workspace.setToast}
                     importFinance={workspace.importFinance} importBankTransactions={workspace.importBankTransactions}
-                    assignBankCard={workspace.assignBankCard} bankAutoSync={bankAutoSync}
+                    assignBankCard={workspace.assignBankCard} assignBankCardGroup={workspace.assignBankCardGroup}
+                    cleanupSuspectBankImports={workspace.cleanupSuspectBankImports} bankAutoSync={bankAutoSync}
                   />
                 </Suspense>
               ) : page === 'Settings' ? (

@@ -44,13 +44,21 @@ function detectCurrency(text) {
 
 function extractLastFour(text) {
   const patterns = [
-    /(?:card|account|acct|بطاقة|حساب)[^\d]{0,35}(?:ending(?:\s+in)?|last\s*4|ينتهي(?:\s+ب)?|المنتهي(?:\s+ب)?)?[^\d]{0,12}(?:\*+|x+|•+)?\s*(\d{4})\b/i,
-    /(?:\*+|x{2,}|•{2,})\s*(\d{4})\b/i,
+    // Masked card groups: 5*** **** **** 1234, xxxx-xxxx-xxxx-1234,
+    // ****1234, •••• 1234, and the reversed 1234**** form.
+    /(?:\d?\*{2,}|x{2,}|•{2,})(?:[\s-](?:\*{2,}|x{2,}|•{2,})){0,3}[\s-]?(\d{4})\b/i,
+    /\b(\d{4})(?:\*{2,}|x{2,}|•{2,})(?:[\s-](?:\*{2,}|x{2,}|•{2,})){0,3}\b/i,
+    // Explicit labels, English and Arabic.
+    /(?:last\s*(?:4|four)\s*(?:digits?)?|ending\s+(?:with|in)|ends\s+with)\D{0,12}(\d{4})\b/i,
+    /(?:card|account|acct|a\/c)\s*(?:no\.?|number|num|#)?\s*[:#]?\s*(?:\*+|x+|•+)?\s*(\d{4})\b/i,
+    /(?:بطاقتك|البطاقة|بطاقة|حسابك|الحساب|حساب)\s*(?:رقم|المنتهية\s*بـ?|المنتهي\s*بـ?|ينتهي\s*بـ?|تنتهي\s*بـ?)?\s*[:#]?\s*(?:\*+|x+|•+)?\s*(\d{4})\b/i,
+    /(?:المنتهية|المنتهي|ينتهي|تنتهي)\s*بـ?\s*[:#]?\s*(?:\*+|x+|•+)?\s*(\d{4})\b/i,
+    /(?:card|account|acct|بطاقة|حساب)[^\d]{0,35}(?:ending(?:\s+in|\s+with)?|last\s*4|ينتهي(?:\s+ب)?|المنتهي(?:\s+ب)?)?[^\d]{0,12}(?:\*+|x+|•+)?\s*(\d{4})\b/i,
     /\b(\d{4})\s*(?:card|بطاقة)\b/i,
   ]
   for (const pattern of patterns) {
     const match = text.match(pattern)
-    if (match) return match[1]
+    if (match && !/^(?:19|20)\d{2}$/.test(match[1])) return match[1]
   }
   return ''
 }
@@ -75,11 +83,16 @@ export function extractBankReference(text) {
 // Amounts that are labelled as something other than the transaction itself.
 // Their spans are masked out before the transaction amount is chosen, so a
 // balance/limit/fee/tax figure can never be picked as the amount.
+// Word boundaries matter: bare "charge" used to match inside "charged"
+// and mask the real transaction amount as a fee. Labels must stand alone
+// (or be the Arabic equivalents) on either side of their figure.
 const NON_TRANSACTION_LABELS = [
-  { key: 'balanceAfter', label: String.raw`(?:available\s+balance|current\s+balance|balance(?:\s+is)?|الرصيد(?:\s+المتاح|\s+الحالي)?)` },
-  { key: 'fee', label: String.raw`(?:fee|fees|charge|charges|commission|رسوم|عمولة)` },
-  { key: 'tax', label: String.raw`(?:tax|vat|ضريبة(?:\s+القيمة\s+المضافة)?)` },
-  { key: 'limit', label: String.raw`(?:credit\s+limit|available\s+limit|limit|الحد\s+الائتماني|حد\s+الائتمان)` },
+  { key: 'balanceAfter', label: String.raw`(?:\bavailable\s+balance\b|\bcurrent\s+balance\b|\bbalance\s+after\b|\bbalance\s+is\b|\bbalance\b|الرصيد(?:\s+المتاح|\s+الحالي)?|رصيدك(?:\s+المتاح|\s+الحالي)?)` },
+  { key: 'fee', label: String.raw`(?:\bfees?\b|\bservice\s+charge\b|\bcommission\b|رسوم|عمولة)` },
+  { key: 'tax', label: String.raw`(?:\btax\b|\bvat\b|ضريبة(?:\s+القيمة\s+المضافة)?)` },
+  { key: 'limit', label: String.raw`(?:\bcredit\s+limit\b|\bavailable\s+limit\b|\blimit\b|الحد\s+الائتماني|حد\s+الائتمان|الحد\s+المتاح)` },
+  { key: 'points', label: String.raw`(?:\bpoints?\b|\bcashback\b|نقاط|نقطة|كاش\s*باك)` },
+  { key: 'rate', label: String.raw`(?:\bexchange\s+rate\b|\brate\b|سعر\s+الصرف)` },
 ]
 
 function extractLabelledAmounts(text) {
@@ -111,7 +124,7 @@ function maskSpans(text, spans) {
   return chars.join('')
 }
 
-const DIRECTION_WORDS = /\b(?:debited|debit|purchase|purchased|payment|paid|withdrawal|withdrawn|spent|charged|credited|credit|deposit|deposited|received|salary|refund|added|incoming|amount)\b|خصم|شراء|سحب|مدفوع|دفع|إضافة|اضافة|ايداع|إيداع|استلام|راتب|استرداد|وارد|مبلغ/gi
+const DIRECTION_WORDS = /\b(?:debited|purchase|purchased|withdrawal|withdrawn|spent|credited|deposit|deposited|received|refund|amount)\b|تم\s+خصم|شراء|سحب|تمت\s+إضافة|إيداع|استلام|مبلغ/gi
 
 /**
  * Choose the transaction amount from the remaining (unmasked) numbers.
@@ -149,25 +162,94 @@ function extractTransactionAmount(text, masked) {
   return { amount: best.amount, ambiguous }
 }
 
+// Strict transaction gate (Omar, 2027-01-02): small mystery amounts came
+// from non-transaction bank SMS — balance notices, minimum-due reminders,
+// points/promos (Arabic خصم also means "discount"). A message is only a
+// transaction when it carries a strong completed-transaction phrase.
+// Bare "payment / amount / added / charged / خصم" never qualifies alone.
+const DEBIT_PHRASES = [
+  /\bdebited\b/i, /\bpurchase(?:d)?\s+(?:of|at|for)\b/i, /\bpurchase\s+(?:EGP|LE|USD|EUR|SAR|AED|\$|\d)/i,
+  /\bpos\s+(?:purchase|transaction)\b/i,
+  /\b(?:cash\s+)?withdrawal\b/i, /\bwithdrawn\b/i, /\batm\s+withdrawal\b/i,
+  /\bpayment\s+(?:made|to)\b/i, /\bpaid\s+to\b/i, /\btransfer(?:red)?\s+(?:to|sent)\b/i,
+  /\bsent\s+to\b/i, /\bbill\s+payment\b/i, /\bspent\b/i, /\bcharged\s+to\s+(?:your\s+)?(?:card|account)\b/i,
+  /تم\s+خصم/, /عملية\s+شراء/, /شراء\s+بقيمة/, /تم\s+الشراء/, /سحب\s+نقدي/, /تم\s+سحب/,
+  /تم\s+دفع/, /تحويل\s+صادر/, /تم\s+تحويل[^.]{0,40}إلى/, /خصم\s+مبلغ/,
+]
+const CREDIT_PHRASES = [
+  /\bcredited\b/i, /\bdeposit(?:ed)?\b/i, /\bpayment\s+received\b/i, /\breceived\s+payment\b/i,
+  /\btransfer\s+from\b/i, /\bincoming\s+transfer\b/i, /\breceived\s+from\b/i,
+  /\bsalary\s+(?:credited|received|deposited)\b/i, /\brefund(?:ed)?\b/i,
+  /\bamount\s+(?:credited|received|deposited)\b/i,
+  /تمت\s+إضافة/, /تم\s+إيداع/, /إيداع\s+مبلغ/, /تحويل\s+وارد/, /تم\s+استلام/,
+  /استلام\s+مبلغ/, /إضافة\s+مبلغ/, /راتب[^.]{0,30}(?:إضافة|إيداع|تم)/, /استرداد\s+مبلغ/,
+]
+// Completed-transaction wording that overrides promo/notice markers
+// (e.g. a real purchase SMS that also mentions earned points).
+const COMPLETED_PHRASES = [
+  /\bdebited\b/i, /\bcredited\b/i, /\bpurchase\s+of\b/i, /\bwithdrawal\s+of\b/i,
+  /تم\s+خصم/, /تمت\s+إضافة/, /تم\s+إيداع/, /عملية\s+شراء/,
+]
+const NON_TRANSACTION_MARKERS = [
+  /\bminimum\s+(?:payment\s+)?(?:amount\s+)?due\b/i, /\bpayment\s+due\b/i,
+  /\bstatement\s+(?:is\s+)?(?:ready|available|generated)\b/i,
+  /\byour\s+(?:available\s+)?balance\s+is\b/i, /\bbalance\s+enquiry\b/i,
+  /\bpoints?\s+(?:balance|earned|expir)/i, /\bearn(?:ed)?\s+points\b/i,
+  /\blimit\s+(?:increased|enhanced|revised)\b/i,
+  /\b(?:offer|promotion|promo|discount|%?\s*off|cashback\s+up\s+to|win\b|apply\s+now|sale\b)/i,
+  /\breminder\b[^.]{0,40}\b(?:due|pay)\b/i,
+  /الحد\s+الأدنى\s+(?:للسداد|المستحق)/, /كشف\s+الحساب/, /رصيد\s+النقاط/,
+  /عرض\s+خاص/, /تخفيض/, /خصم\s+\d+\s*%/, /اكسب\s+نقاط/,
+]
+
+export function isNonTransactionBankMessage(text) {
+  const value = normalizeBankText(text)
+  if (!value) return true
+  if (COMPLETED_PHRASES.some(pattern => pattern.test(value))) return false
+  return NON_TRANSACTION_MARKERS.some(pattern => pattern.test(value))
+}
+
 function detectDirection(text) {
   // "Credit limit" / "credit card" describe the card, not the direction.
   const cleaned = text.replace(/\b(?:credit|debit)\s+(?:limit|card)\b/gi, ' ')
-  const debit = /\b(?:debited|debit|purchase|purchased|payment|paid|withdrawal|withdrawn|spent|charged)\b|خصم|شراء|سحب|مدفوع|دفع/i
-  const credit = /\b(?:credited|credit|deposit|deposited|received|salary|refund|added|incoming)\b|إضافة|اضافة|ايداع|إيداع|استلام|راتب|استرداد|وارد/i
-  const hasDebit = debit.test(cleaned)
-  const hasCredit = credit.test(cleaned)
+  const hasDebit = DEBIT_PHRASES.some(pattern => pattern.test(cleaned))
+  const hasCredit = CREDIT_PHRASES.some(pattern => pattern.test(cleaned))
   if (hasDebit === hasCredit) return ''
   return hasDebit ? 'debit' : 'credit'
 }
 
+const GENERIC_MERCHANTS = /^(?:your|the|a|an|card|account|your\s+account|your\s+card|bank|balance|available|transaction|payment|purchase|transfer|deposit|withdrawal|online|internet|pos|atm|cash|amount|egp|le|جنيه|حسابك|بطاقتك|الحساب|البطاقة|البنك|الرصيد|عملية|مبلغ)$/i
+
+function cleanMerchant(value) {
+  const merchant = String(value || '')
+    .replace(/\s+(?:on|at|for|using|with|via|card|balance|available|ref|reference|بتاريخ|في|على|بطاقة|الرصيد|رقم)\b.*$/i, '')
+    .replace(/[\s.,;:*-]+$/, '')
+    .replace(/\s+(?:من|إلى|الى)$/, '')
+    .replace(/\s+(?:EGP|LE|L\.E\.|USD|EUR|SAR|AED|جنيه)\s*[\d,.]+$/i, '')
+    .replace(/\s+[\d,.]+\s*(?:EGP|LE|L\.E\.|USD|EUR|SAR|AED|جنيه)$/i, '')
+    .trim()
+  if (!merchant || merchant.length < 2) return ''
+  if (GENERIC_MERCHANTS.test(merchant)) return ''
+  // Dates, times and bare numbers are not merchants.
+  if (/^[\d\s/:.-]+(?:am|pm)?$/i.test(merchant)) return ''
+  if (/^(?:your|the)\s+(?:account|card|balance)\b/i.test(merchant)) return ''
+  return merchant
+}
+
 function extractMerchant(text) {
   const patterns = [
-    /\b(?:at|from|to)\s+([A-Za-z0-9][A-Za-z0-9 .&'/-]{1,48}?)(?=\s+(?:on|at|for|using|with|card|balance|available|ref|reference)\b|[.,;]|$)/i,
-    /(?:لدى|من|إلى|الى)\s+([^\d.,;]{2,48}?)(?=\s+(?:بتاريخ|في|على|بطاقة|الرصيد|رقم)|[.,;]|$)/i,
+    // Explicit labels first — the most reliable merchant source.
+    /\b(?:merchant(?:\s+name)?|description|payee|beneficiary)\s*[:#-]?\s+([A-Za-z0-9][A-Za-z0-9 .&'/-]{1,48}?)(?=\s+(?:on|at|for|using|with|card|balance|available|ref|reference)\b|[.,;]|$)/i,
+    /(?:اسم\s+التاجر|التاجر|الوصف|المستفيد)\s*[:#-]?\s+([^\d.,;]{2,48}?)(?=\s+(?:بتاريخ|في|على|بطاقة|الرصيد|رقم)|[.,;]|$)/i,
+    /\bpos\s+(?:purchase\s+)?at\s+([A-Za-z0-9][A-Za-z0-9 .&'/-]{1,48}?)(?=\s+(?:on|at|for|using|with|card|balance|available|ref|reference)\b|[.,;]|$)/i,
+    /\b(?:purchase|payment|transfer|deposit|withdrawal|transaction)\s+(?:at|from|to)\s+([A-Za-z0-9][A-Za-z0-9 .&'/-]{1,48}?)(?=\s+(?:on|at|for|using|with|card|balance|available|ref|reference)\b|[.,;]|$)/i,
+    /\b(?:at|from|to)\s+([A-Za-z][A-Za-z0-9 .&'/-]{1,48}?)(?=\s+(?:on|at|for|using|with|card|balance|available|ref|reference)\b|[.,;]|$)/i,
+    /(?:لدى|عند|من|إلى|الى)\s+([^\d.,;]{2,48}?)(?=\s+(?:بتاريخ|في|على|بطاقة|الرصيد|رقم)|[.,;]|$)/i,
+    /(?:شراء|عملية)\s+في\s+([^\d.,;]{2,48}?)(?=\s+(?:بتاريخ|على|بطاقة|الرصيد|رقم)|[.,;]|$)/i,
   ]
   for (const pattern of patterns) {
-    const merchant = text.match(pattern)?.[1]?.trim()
-    if (merchant && !/^(your|the|card|account)$/i.test(merchant)) return merchant
+    const merchant = cleanMerchant(text.match(pattern)?.[1])
+    if (merchant) return merchant
   }
   return ''
 }
@@ -259,6 +341,13 @@ function identityOf(value, kindHint = '') {
   }
   return {
     ...transaction,
+    id: value?.id || '',
+    kind: kindHint || value?.kind || '',
+    isRecord,
+    cardLabel: details.cardLabel || '',
+    balanceAfter: details.balanceAfter ?? value?.balanceAfter ?? null,
+    fee: details.fee ?? value?.fee ?? null,
+    confidence: Number(details.confidence ?? value?.confidence) || 0,
     fingerprint: details.fingerprint || value?.fingerprint || '',
     identityKey: bankIdentityKey(transaction),
     compositeKey: bankIdentityKey({ ...transaction, reference: '' }),
@@ -316,6 +405,9 @@ export function parseBankMessage(message, { sender = '', receivedAt = Date.now()
   if (!text) return null
   if (/\b(?:otp|one[- ]time|verification code|رمز التحقق|كود التحقق)\b/i.test(text)) return null
   if (/\b(?:declined|failed|rejected|unsuccessful)\b|مرفوض|فشلت|لم تتم/i.test(text)) return null
+  // Balance notices, statements, minimum-due reminders, points and promos
+  // from an allowlisted sender are not transactions.
+  if (isNonTransactionBankMessage(text)) return null
 
   const direction = detectDirection(text)
   const { found, spans } = extractLabelledAmounts(text)
@@ -323,8 +415,13 @@ export function parseBankMessage(message, { sender = '', receivedAt = Date.now()
   // Mask labelled non-transaction amounts and the reference digits so
   // neither can be mistaken for the transaction amount.
   const refSpan = reference ? text.indexOf(reference) : -1
+  // Dates, times, percentages and points figures are never the amount.
+  const noiseSpans = [...text.matchAll(
+    /\b20\d{2}[-/]\d{1,2}[-/]\d{1,2}\b|\b\d{1,2}[-/]\d{1,2}[-/]20\d{2}\b|\b\d{1,2}:\d{2}(?::\d{2})?\s*(?:am|pm)?\b|\d+(?:\.\d+)?\s*%|\d+(?:\.\d+)?\s*(?:points?|نقاط|نقطة)\b/gi,
+  )].map(match => [match.index, match.index + match[0].length])
   const masked = maskSpans(text, [
     ...spans,
+    ...noiseSpans,
     ...(refSpan >= 0 ? [[refSpan, refSpan + reference.length]] : []),
   ])
   const { amount, ambiguous } = extractTransactionAmount(text, masked)
@@ -336,7 +433,11 @@ export function parseBankMessage(message, { sender = '', receivedAt = Date.now()
   const occurred = parseOccurredAt(text, receivedAt)
   const merchant = extractMerchant(text)
   const currency = detectCurrency(text)
-  const confidence = ambiguous ? 0.55 : Math.min(0.98,
+  // Anchor rule: a bare amount with no merchant, card, reference or
+  // balance to corroborate it is exactly the mystery-amount shape Omar
+  // reported — it goes to review, never straight into the records.
+  const hasAnchor = Boolean(merchant || lastFour || reference || balanceAfter)
+  const confidence = ambiguous || !hasAnchor ? 0.55 : Math.min(0.98,
     0.78
     + (lastFour ? 0.07 : 0)
     + (balanceAfter ? 0.05 : 0)
@@ -358,7 +459,7 @@ export function parseBankMessage(message, { sender = '', receivedAt = Date.now()
       ? `${occurred.getFullYear()}-${String(occurred.getMonth() + 1).padStart(2, '0')}-${String(occurred.getDate()).padStart(2, '0')}`
       : '',
     confidence,
-    needsReview: ambiguous,
+    needsReview: ambiguous || !hasAnchor,
     unidentified: !lastFour,
   }
   transaction.fingerprint = bankTransactionFingerprint(transaction)
@@ -485,9 +586,13 @@ export function sanitizeBankTransaction(value) {
     date,
     confidence,
     // Missing last-four alone never forces review: confident transactions
-    // import as Unidentified. A companion needsReview flag with a known
-    // card (or low confidence) still goes to review.
-    needsReview: confidence < 0.75 || (Boolean(value.needsReview) && Boolean(lastFour)),
+    // import as Unidentified. But a transaction with NO anchor at all (no
+    // merchant, card, reference or balance) never auto-imports — that is
+    // the mystery small-amount shape; it waits in review. A companion
+    // needsReview flag with a known card (or low confidence) also reviews.
+    needsReview: confidence < 0.75
+      || !(merchant || lastFour || reference || balanceAfter)
+      || (Boolean(value.needsReview) && Boolean(lastFour)),
     unidentified: !lastFour,
   }
   // Preserve a companion-supplied fingerprint: auto-sync acks by it.
@@ -677,11 +782,84 @@ function previousBalanceFor(timeline, transaction) {
  * Returns ackFingerprints: every processed incoming fingerprint
  * (accepted + queued + duplicates) for the companion auto-sync ack.
  */
+/**
+ * Enrichment patch for an already-imported record matched by a re-synced
+ * transaction: fill whatever the first parse missed (merchant, last-four,
+ * reference, balance) and clear Unidentified. Amount is only corrected
+ * when the match is by reference — the strong identity. Returns null when
+ * the incoming transaction adds nothing.
+ */
+function enrichmentPatch(existing, transaction, identity) {
+  const patch = {}
+  if (!existing.merchant && transaction.merchant) patch.merchant = transaction.merchant
+  if (!existing.lastFour && transaction.lastFour) patch.lastFour = transaction.lastFour
+  if (!existing.reference && transaction.reference) patch.reference = transaction.reference
+  if (!existing.sender && transaction.sender) patch.sender = transaction.sender
+  if ((existing.balanceAfter === null || existing.balanceAfter === undefined)
+    && transaction.balanceAfter !== null && transaction.balanceAfter !== undefined) {
+    patch.balanceAfter = transaction.balanceAfter
+  }
+  if ((existing.fee === null || existing.fee === undefined)
+    && transaction.fee !== null && transaction.fee !== undefined) patch.fee = transaction.fee
+  if (!existing.occurredAt && transaction.occurredAt) patch.occurredAt = transaction.occurredAt
+  if (transaction.cardLabel && !existing.cardLabel) patch.cardLabel = transaction.cardLabel
+  const sameReference = Boolean(identity.referenceKey && existing.referenceKey
+    && identity.referenceKey === existing.referenceKey)
+  if (sameReference && Math.abs(Number(existing.amount) - transaction.amount) > 0.005) {
+    patch.amount = transaction.amount
+  }
+  return Object.keys(patch).length ? patch : null
+}
+
+/** Apply enrichment patches to finance data. Input is not mutated. */
+export function applyBankEnrichments(data, enrichments = []) {
+  if (!enrichments.length) return data
+  const byId = new Map(enrichments.map(item => [item.recordId, item.patch]))
+  const next = { ...data }
+  for (const kind of ['income', 'expenses']) {
+    next[kind] = (data?.[kind] || []).map(row => {
+      const patch = byId.get(row.id)
+      if (!patch || row.details?.source !== 'bank-message') return row
+      const details = { ...row.details }
+      if (patch.merchant) details.merchant = patch.merchant
+      if (patch.lastFour) { details.lastFour = patch.lastFour; details.unidentified = false }
+      if (patch.reference) details.reference = patch.reference
+      if (patch.sender) details.sender = patch.sender
+      if (patch.balanceAfter !== undefined) details.balanceAfter = patch.balanceAfter
+      if (patch.fee !== undefined) details.fee = patch.fee
+      if (patch.occurredAt) details.occurredAt = patch.occurredAt
+      if (patch.cardLabel) details.cardLabel = patch.cardLabel
+      const titleIsGeneric = !row.title || row.title === details.sender
+        || row.title === 'Bank transaction'
+      return {
+        ...row,
+        amount: patch.amount ?? row.amount,
+        title: patch.merchant && titleIsGeneric ? patch.merchant : row.title,
+        updatedAt: Date.now(),
+        description: [
+          details.cardLabel ? `Card ${details.cardLabel}`
+            : details.lastFour ? `Card ending ${details.lastFour}` : 'Unidentified card',
+          details.reference ? `Ref ${details.reference}` : '',
+          details.balanceAfter
+            ? `Balance after: ${details.balanceAfter} ${details.currency || 'EGP'}` : '',
+        ].filter(Boolean).join(' · '),
+        details,
+      }
+    })
+  }
+  return next
+}
+
 export function partitionBankTransactions(existingData, transactions, queueValue, { force = false, cardMappings = {} } = {}) {
   const queue = normalizeBankReviewQueue(queueValue)
   const identities = []
+  const recordIdentities = []
   for (const kind of ['income', 'expenses']) {
-    for (const row of existingData?.[kind] || []) identities.push(identityOf(row, kind))
+    for (const row of existingData?.[kind] || []) {
+      const identity = identityOf(row, kind)
+      identities.push(identity)
+      if (row.details?.source === 'bank-message' && row.id) recordIdentities.push(identity)
+    }
   }
   const pendingIdentities = queue.pending.map(item => incomingIdentity(item))
   const dismissedFingerprints = new Set(queue.dismissed)
@@ -698,6 +876,7 @@ export function partitionBankTransactions(existingData, transactions, queueValue
 
   const accepted = []
   const queued = []
+  const enrichments = []
   const ackFingerprints = []
   let duplicates = 0
 
@@ -710,6 +889,34 @@ export function partitionBankTransactions(existingData, transactions, queueValue
       || dismissedKeys.has(identity.compositeKey)
       || (identity.referenceKey && dismissedKeys.has(identity.referenceKey))
     if (matchesAnyIdentity(identity, identities) || isDismissed || (isPending && !force)) {
+      // Enrichment merge: a re-synced transaction that now carries the
+      // merchant/last-four/reference the first parse missed updates the
+      // existing record (clearing Unidentified) instead of being skipped.
+      if (!isDismissed) {
+        const existing = recordIdentities.find(other => matchesAnyIdentity(identity, [other]))
+        const patch = existing ? enrichmentPatch(existing, transaction, identity) : null
+        if (existing && patch) {
+          const prior = enrichments.find(item => item.recordId === existing.id)
+          if (prior) Object.assign(prior.patch, patch)
+          else enrichments.push({ recordId: existing.id, kind: existing.kind, patch })
+          Object.assign(existing, patch)
+          if (patch.lastFour) existing.lastFour = patch.lastFour
+        } else {
+          // Within-batch duplicate of a just-accepted transaction: merge
+          // any extra fields into the accepted copy.
+          const acceptedMatch = accepted.find(item =>
+            matchesAnyIdentity(identity, [incomingIdentity(item)]))
+          if (acceptedMatch) {
+            for (const field of ['merchant', 'lastFour', 'reference', 'sender', 'cardLabel']) {
+              if (!acceptedMatch[field] && transaction[field]) acceptedMatch[field] = transaction[field]
+            }
+            if (acceptedMatch.balanceAfter == null && transaction.balanceAfter != null) {
+              acceptedMatch.balanceAfter = transaction.balanceAfter
+            }
+            acceptedMatch.unidentified = !acceptedMatch.lastFour
+          }
+        }
+      }
       duplicates += 1
       continue
     }
@@ -740,6 +947,7 @@ export function partitionBankTransactions(existingData, transactions, queueValue
   return {
     accepted,
     queued,
+    enrichments,
     duplicates,
     ackFingerprints,
     queue: {
@@ -873,4 +1081,112 @@ export function assignBankRecordCard(data, recordId, card) {
     })
   }
   return found ? { data: next, record: found } : null
+}
+
+/** Bulk-assign several Unidentified records to one card in a single pass. */
+export function assignBankRecordsCard(data, recordIds, card) {
+  const ids = [...new Set(recordIds || [])].filter(Boolean)
+  if (!ids.length) return null
+  let next = data
+  const records = []
+  for (const id of ids) {
+    const assigned = assignBankRecordCard(next, id, card)
+    if (assigned) { next = assigned.data; records.push(assigned.record) }
+  }
+  return records.length ? { data: next, records } : null
+}
+
+/**
+ * Unidentified records grouped by merchant (falling back to sender) so the
+ * UI needs one card selector per group, not one per transaction.
+ */
+export function groupUnidentifiedBankRecords(data) {
+  const groups = new Map()
+  for (const record of unidentifiedBankRecords(data)) {
+    // Anchorless suspect imports are handled by the cleanup action, not
+    // shown again as an assignable group.
+    if (!record.details?.merchant && !record.details?.reference) continue
+    const merchant = cleanString(record.details?.merchant || '')
+    const sender = cleanString(record.details?.sender || '')
+    const label = merchant || sender || 'Unknown merchant'
+    const key = `${normText(sender)}|${normText(merchant)}`
+    if (!groups.has(key)) {
+      groups.set(key, { key, label, merchant, sender, records: [], total: 0, latestAt: 0 })
+    }
+    const group = groups.get(key)
+    group.records.push(record)
+    group.total += (record.kind === 'income' ? 1 : -1) * (Number(record.amount) || 0)
+    group.latestAt = Math.max(group.latestAt, Number(record.details?.occurredAt) || 0)
+  }
+  return [...groups.values()].sort((a, b) => b.records.length - a.records.length || b.latestAt - a.latestAt)
+}
+
+/**
+ * Suspect imports: bank records with no merchant, no card and no
+ * reference (the mystery small-amount shape), or low parse confidence.
+ * These are candidates for the one-tap cleanup into the review queue.
+ */
+export function suspectBankRecords(data) {
+  const rows = []
+  for (const kind of ['income', 'expenses']) {
+    for (const row of data?.[kind] || []) {
+      const details = row.details || {}
+      if (details.source !== 'bank-message') continue
+      const noAnchor = !details.merchant && !details.lastFour && !details.reference
+      const lowConfidence = Number(details.confidence) > 0 && Number(details.confidence) < 0.75
+      if (noAnchor || lowConfidence) rows.push({ ...row, kind })
+    }
+  }
+  return rows
+}
+
+function recordToReviewTransaction(record) {
+  const details = record.details || {}
+  return sanitizeBankTransaction({
+    direction: record.kind === 'income' ? 'credit' : 'debit',
+    amount: record.amount,
+    currency: details.currency || 'EGP',
+    balanceAfter: details.balanceAfter ?? null,
+    fee: details.fee ?? null,
+    lastFour: details.lastFour || '',
+    merchant: details.merchant || '',
+    sender: details.sender || '',
+    reference: details.reference || '',
+    occurredAt: details.occurredAt || null,
+    date: record.date,
+    confidence: Number(details.confidence) || 0.5,
+    needsReview: true,
+    fingerprint: details.fingerprint || '',
+  })
+}
+
+/**
+ * Move suspect imports out of the records (so totals exclude them) into
+ * the review queue. Nothing is deleted: approving in review restores the
+ * record, dismissing remembers the identity. Input data/queue untouched.
+ */
+export function moveSuspectBankRecordsToReview(data, queueValue) {
+  const queue = normalizeBankReviewQueue(queueValue)
+  const suspects = suspectBankRecords(data)
+  if (!suspects.length) return { data, queue, moved: 0 }
+  const suspectIds = new Set(suspects.map(row => row.id))
+  const next = { ...data }
+  for (const kind of ['income', 'expenses']) {
+    next[kind] = (data?.[kind] || []).filter(row => !suspectIds.has(row.id))
+  }
+  const pending = [...queue.pending]
+  const pendingIdentities = pending.map(item => incomingIdentity(item))
+  for (const record of suspects) {
+    const transaction = recordToReviewTransaction(record)
+    if (!transaction) continue
+    const identity = incomingIdentity(transaction)
+    if (matchesAnyIdentity(identity, pendingIdentities)) continue
+    pendingIdentities.push(identity)
+    pending.push({ ...transaction, needsReview: true })
+  }
+  return {
+    data: next,
+    queue: { ...queue, pending },
+    moved: suspects.length,
+  }
 }

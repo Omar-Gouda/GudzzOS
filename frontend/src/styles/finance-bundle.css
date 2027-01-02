@@ -104,6 +104,14 @@
 .bank-unpair { height: 28px; padding-inline: 9px; font-size: 10px; flex: none; }
 .bank-review-title { display: flex; align-items: center; gap: 5px; }
 .bank-unidentified-row .custom-select { min-width: 170px; }
+.bank-balance-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.bank-balance-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 7px 11px; border: 1px solid var(--line); border-radius: 999px; background: var(--soft); color: var(--muted); font-size: 10px; }
+.bank-balance-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bank-balance-chip strong { color: var(--text); font-size: 11px; white-space: nowrap; }
+.bank-cleanup { margin-top: 12px; height: 31px; padding-inline: 11px; font-size: 10px; }
+.bank-review-toggle { display: flex; align-items: center; gap: 5px; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }
+.bank-review-toggle svg { transition: transform .18s ease; }
+.bank-review-toggle .bank-chevron-open { transform: rotate(180deg); }
 
 @media (max-width: 640px) {
   .bank-sync-card { padding: 16px; }
